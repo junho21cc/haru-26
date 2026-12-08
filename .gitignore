@@ -1,0 +1,8 @@
+config.local.js
+.env*
+*.json
+*.pdf
+*.zip
+*.csv
+*.xlsx
+.DS_Store
