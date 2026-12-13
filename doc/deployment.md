@@ -1,6 +1,6 @@
 # 배포
 
-현재 저장소 구조는 웹 배포와 API 연동을 준비합니다. 배포 워크플로, API 호스팅, Neon 연결은 구현 예정입니다.
+웹은 [배포 워크플로](../.github/workflows/pages.yml)로 GitHub Pages에 배포합니다. `main`에 `web/` 변경이 푸시되면 실행되며, Actions 화면에서 직접 실행할 수도 있습니다. API 호스팅과 Neon 연결은 구현 예정입니다.
 
 ## GitHub Pages
 
