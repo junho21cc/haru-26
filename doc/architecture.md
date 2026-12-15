@@ -1,29 +1,141 @@
-# 아키텍처
+# 시스템 아키텍처
 
-## 현재 구현
+기준일: 2026-12-14. 상태 표시는 [문서 목차](README.md#상태-표시)를 따릅니다.
 
-`web/`에는 182일 일정과 22종 운동 가이드를 사용하는 화면이 있습니다. 실제 운동·식단·지출 기록은 브라우저의 `localStorage`에 저장되며, 분석 화면에서 백업을 내보내고 복원할 수 있습니다. 구글 시트에는 필요한 값을 복사해 붙여넣습니다.
-
-## 목표 구조
+## 1. 현재 구조 `구현됨`
 
 ```text
-브라우저 ── GitHub Pages에서 화면 로드 (web/)
-    │
-    └── 인증된 HTTPS 요청 ── API (api/) ── Neon Postgres
-                                            ↑
-                                     스키마 변경 (db/migrations/)
+GitHub (main) ── Actions ── GitHub Pages (web/)
+                                 │
+                              브라우저 ── localStorage "haru26-v1"
+                                 └────── JSON 백업 파일 / 구글 시트 수동 복사
 ```
 
-- `web/`에는 배포 가능한 화면, 스타일, 계획용 데이터를 둡니다. 일정과 식단 예시는 기존대로 브라우저에서 읽습니다.
-- `api/`에는 로그인한 사용자의 기록 조회·저장, 권한 확인, 입력 검증 코드를 둡니다. 서버 환경 변수 `DATABASE_URL`로 Neon에 연결합니다. [Neon 연결 문서](https://neon.com/docs/connect/connect-from-any-app)
-- `db/migrations/`에는 Neon Postgres 스키마 변경을 적용 순서대로 관리합니다.
-- `doc/`에는 개발과 운영에 필요한 문서를 둡니다.
+빌드 도구와 서버가 없는 정적 앱입니다. `data.js`의 계획과 `app.js`의 화면·계산·저장 코드가 전역 변수를 공유합니다. 게시 주소는 [junho21cc.github.io/haru-26](https://junho21cc.github.io/haru-26/)입니다.
 
-브라우저 배포 파일에는 공개 가능한 설정만 넣습니다. 개인 기록은 요청을 보낸 사용자가 소유한 데이터만 API에서 읽고 쓸 수 있게 합니다. API 실행 환경과 인증 방식은 구현 단계에서 결정합니다.
+## 2. 설계 원칙 `설계`
 
-## 구현 순서
+- **기기에 먼저 저장합니다.** 기록은 네트워크와 관계없이 저장되고, 서버는 나중에 맞춥니다.
+- **계산과 화면을 나눕니다.** 영양·추천·통계·이전 규칙은 DOM과 저장소를 모르는 순수 함수로 만들어 웹, API, 테스트에서 함께 씁니다.
+- **계획과 실제를 따로 보관합니다.** 확정한 계획 버전은 수정하지 않고, 기록은 당시 목표값을 참조합니다.
+- **추천은 초안입니다.** 사용자가 승인하기 전에는 계획을 바꾸지 않습니다.
 
-1. Neon 개발 환경을 만들고 첫 스키마 마이그레이션을 추가합니다.
-2. API에 인증, 기록 조회·저장을 구현하고 사용자별 접근 권한을 검증합니다.
-3. 웹 화면을 API에 연결합니다. 기존 백업을 검증한 뒤 같은 날짜의 기록에 대한 충돌 처리와 재시도 규칙을 정하고, 새 저장소에서 기록을 조회할 수 있는지 확인합니다.
-4. GitHub Pages에 웹을 배포하고 실제 주소에서 로그인, 기록 저장, 새로고침 후 조회를 확인합니다.
+## 3. 목표 구조 `설계`
+
+### MVP: 서버 없음
+
+```mermaid
+flowchart TB
+  subgraph B[브라우저]
+    UI[pages · components] --> SV[services]
+    SV --> DM[domain: 영양·추천·통계·이전]
+    SV --> RP[repository]
+    RP --> IDB[(IndexedDB)]
+    SW[서비스 워커] --> CA[(앱 파일 캐시)]
+  end
+  GP[GitHub Pages] --> SW
+  RP <--> BK[JSON 백업]
+```
+
+### R2: 계정과 동기화
+
+```mermaid
+flowchart LR
+  subgraph B[브라우저]
+    UI[화면] --> IDB[(IndexedDB)]
+    IDB --> OB[전송 대기열]
+  end
+  subgraph W[Cloudflare Workers · 한 주소]
+    ST[정적 파일 web/]
+    API["/api/v1 · 인증 · 검증"]
+  end
+  ST --> UI
+  OB <--> API
+  API --> N[(Neon PostgreSQL · Singapore)]
+  API --> F[식약처 영양성분 API]
+  API <--> G[로그인 제공자]
+```
+
+### 모듈 책임
+
+| 위치 | 책임 | 하지 않는 일 |
+| --- | --- | --- |
+| `web/src/pages/` | 화면 구성과 이벤트 | 계산, 저장소 직접 접근 |
+| `web/src/components/` | 입력란, 그래프, 저장 상태 같은 공통 요소 | 페이지별 업무 규칙 |
+| `web/src/services/` | 계획 확정, 기록 저장 같은 작업 흐름, 저장소, 동기화 | HTML 생성 |
+| `web/src/domain/` | 영양, 추천, 통계, 이전의 순수 함수 | DOM, 시간·네트워크 직접 조회 |
+| `web/src/data/` | 운동 사전, 루틴 템플릿, 영양 기준표 | 개인 계획과 기록 |
+| `web/src/utils/` | 날짜, 단위, 이스케이프 | 업무 규칙 |
+| `api/src/` | 인증, 권한, 입력 검증, DB 접근 | 화면 |
+| `db/` | 순서대로 적용하는 마이그레이션과 공용 시드 | 개인 데이터 |
+| `tests/` | domain 단위, API 권한, 브라우저 흐름 | |
+
+`domain/`은 요청받은 폴더 기준에 추가한 위치입니다. 추천과 계산을 화면·서비스에서 분리해 API에서도 같은 코드를 쓰기 위해서입니다. 폴더는 해당 기능을 구현할 때 만듭니다.
+
+## 4. 호스팅과 주소 `미결정 D1`
+
+MVP까지는 GitHub Pages를 그대로 씁니다. 로그인을 넣을 때는 다음 제약이 있습니다.
+
+- GitHub 문서는 Pages 사이트를 비밀번호 같은 민감한 전송에 쓰지 말라고 안내하고, 상업용 SaaS 용도를 금지합니다. [GitHub Pages 제한](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)
+- `github.io` 화면에서 다른 도메인의 API를 부르면 로그인 쿠키가 제3자 쿠키가 되어 Safari에서 막힐 수 있습니다. [Better Auth 쿠키 문서](https://better-auth.com/docs/concepts/cookies)
+- `junho21cc.github.io`의 모든 프로젝트 사이트는 같은 출처입니다. 다른 저장소의 페이지도 이 앱의 브라우저 저장소를 읽을 수 있습니다.
+
+| 안 | 구성 | 장점 | 단점 |
+| --- | --- | --- | --- |
+| **A. 권장** | Workers 한 주소에서 화면과 API 제공 | 1차 쿠키 사용, CORS 불필요, 정적 파일 요청 무료 | 주소가 바뀌어 기록 이전 필요. Pages 사용 요구와 다름 |
+| B | Pages + Workers, 자체 도메인의 하위 도메인 사용 | Pages 유지, 쿠키를 같은 사이트로 처리 | 도메인 비용, CORS 관리, Pages의 민감 정보 안내는 남음 |
+| C | 현재 `github.io` + Workers, 토큰 사용 | 주소 유지, 추가 비용 없음 | 토큰이 스크립트에 노출되고 저장소를 다른 프로젝트와 공유. 건강정보에 권장하지 않음 |
+
+A를 고르면 기존 Pages 주소는 당분간 유지하면서 백업 내려받기와 새 주소 안내를 제공합니다. 정적 파일 구조가 같으므로 MVP 개발 방식은 어느 안이든 달라지지 않습니다.
+
+## 5. 기술 선택
+
+| 영역 | 선택 | 이유 | 검토한 대안 |
+| --- | --- | --- | --- |
+| 화면 | HTML, CSS, JavaScript ES 모듈 | 기존 코드를 살리고 빌드 없이 배포 | React·Vue: 상태가 복잡해지면 4단계 뒤 다시 검토 |
+| 타입 검사 | JSDoc + `tsc --noEmit` | 빌드 없이 데이터 형식 오류를 발견 | 전체 TypeScript 전환 |
+| 기기 저장 | IndexedDB | 트랜잭션, 날짜 색인, 전송 대기열에 적합 | `localStorage`: 전체를 한 문자열로 저장 |
+| 테스트 | Node 내장 테스트, Playwright | 의존성이 적고 실제 브라우저 흐름 확인 | Vitest, Cypress |
+| API | Cloudflare Workers + Hono + TypeScript | 서버 관리가 없고 무료 한도로 시작 가능 | Vercel Functions, Neon Functions, 상시 서버 |
+| DB | Neon PostgreSQL, SQL 마이그레이션 | 관계·제약·RLS 사용 가능 | D1: PostgreSQL 요구와 다름 |
+| DB 연결 | `@neondatabase/serverless`의 HTTP 방식 | Neon이 Workers에서 기본으로 권장하고 여러 쿼리를 한 트랜잭션으로 묶을 수 있음 | WebSocket: 대화형 트랜잭션에만 |
+| 로그인 | Better Auth 계열, Google 로그인 | 사용자 정보를 Neon에 보관 | [security.md](security.md#3-인증-미결정-d2) |
+
+HTTP 방식의 범위는 [Neon 드라이버 문서](https://neon.com/docs/serverless/serverless-driver)에서 확인했습니다. 라이브러리 버전은 구현할 때 고정합니다.
+
+## 6. 운영 비용 `2026-12-14 확인`
+
+| 서비스 | 무료 한도 | 유료 전환 |
+| --- | --- | --- |
+| [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) | 사이트 1GB, 월 100GB 전송(권고 한도). 공개 저장소 기준 | 비공개 저장소에서 쓰려면 유료 요금제 필요 |
+| [Cloudflare Workers](https://developers.cloudflare.com/workers/platform/pricing/) | 하루 10만 요청, 요청당 CPU 10ms. 정적 파일 요청은 무료 | 계정당 월 최소 $5 |
+| [Neon](https://neon.com/docs/introduction/plans) | 프로젝트당 저장 1GB, 월 100 CU-시간, 전송 5GB, 복원 6시간 | Launch는 월 최소 요금 없이 CU-시간당 $0.106, GB-월당 $0.35 |
+| [식약처 식품영양성분 API](https://www.data.go.kr/data/15127578/openapi.do) | 무료, 이용 범위 제한 없음 | 호출 한도는 활용신청 때 확인 |
+
+| 구간 | 예상 월 비용 | 가정 |
+| --- | --- | --- |
+| MVP | $0 | 서버 없음 |
+| R2, 본인과 소수 사용자 | $0 | 무료 한도 안. Neon은 5분 동안 요청이 없으면 멈추므로 첫 요청이 느릴 수 있음 |
+| R2, 복원 기간 확대 | 약 $1~5 | Neon Launch, 월 10~40 CU-시간과 1GB 이하로 계산한 추정 |
+| 유료 Workers까지 사용 | 약 $6~10 | 위 금액 + Workers $5 |
+
+세금, 환율, 도메인 비용은 뺐습니다. 무료 한도를 넘었을 때의 동작도 서비스마다 다릅니다. Workers는 요청을 거부하고 Neon은 컴퓨트를 멈추므로, 앱은 이때도 기기에 계속 저장해야 합니다.
+
+Neon의 아시아·태평양 리전은 싱가포르와 시드니이며 서울은 없습니다. 프로젝트를 만든 뒤에는 리전을 바꿀 수 없습니다. 한국에서 가까운 싱가포르를 권장하고, 건강정보가 국외에 저장된다는 점을 동의 화면에 알립니다. [Neon 리전](https://neon.com/docs/introduction/regions)
+
+## 7. 저장과 동기화 `설계`
+
+1. 입력이 멈추고 0.5초 뒤 IndexedDB에 저장하고 상태를 `저장됨`으로 바꿉니다.
+2. 로그인 상태면 같은 트랜잭션에서 전송 대기열에 작업을 추가합니다.
+3. 온라인일 때 작업 ID와 마지막으로 본 버전을 함께 보냅니다.
+4. 서버는 작업 ID로 중복을 걸러내고, 버전이 다르면 `409`와 서버 값을 돌려줍니다.
+5. 서로 다른 필드의 변경은 합칩니다. 같은 필드가 다르면 두 값을 보여 주고 사용자가 고릅니다.
+
+실패하면 간격을 늘려 가며 재시도하고, 인증 만료와 입력 오류는 자동 재시도하지 않습니다. 화면에는 `기기에 저장됨`과 `동기화됨`을 나누어 표시합니다. 필드별 병합과 버전 확인은 `feature/neon-sync`의 방식을 이어받되, 전체 기록을 JSON 하나로 저장하는 구조와 ChatGPT Sites 헤더 인증은 가져오지 않습니다.
+
+## 8. 배포 흐름 `설계`
+
+- Pull Request: 형식 검사, 단위 테스트, 브라우저 테스트
+- `main`: 같은 검사를 통과한 뒤 배포
+- DB 변경: 개발 브랜치에 적용 → 확인 → 승인 후 운영 적용. 열 삭제는 추가·이전·제거로 나눔
+- 비밀 값: GitHub와 Cloudflare의 비밀 저장소에만 보관

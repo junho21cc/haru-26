@@ -1,0 +1,464 @@
+# 데이터베이스 설계
+
+기준일: 2026-12-14. 전체가 `설계` 상태이며 아직 만든 테이블은 없습니다. MVP의 IndexedDB도 같은 개체 이름과 ID를 쓰고, R2에서 Neon PostgreSQL로 옮깁니다.
+
+## 1. 설계 원칙
+
+- 기본 키는 기기에서 만드는 UUID입니다. 오프라인에서 만든 기록도 그대로 동기화됩니다.
+- 개인 데이터 테이블에는 모두 `user_id`가 있고, 관계는 `(user_id, id)` 복합 외래 키로 연결해 다른 사용자의 행을 참조할 수 없게 합니다.
+- 날짜는 사용자의 현지 날짜 `DATE`, 시각은 `TIMESTAMPTZ`로 저장합니다.
+- 확정한 계획 버전은 수정하지 않습니다.
+- 기록 행이 없으면 **미기록**이고, `status = 'skipped'`이면 **하지 않음**입니다.
+- 추정하거나 계산한 값에는 출처와 공식 버전을 남깁니다.
+
+## 2. ERD 초안
+
+### 사용자·목표·신체
+
+```mermaid
+erDiagram
+  users ||--|| profiles : has
+  users ||--o{ consents : agrees
+  users ||--o{ health_screenings : answers
+  users ||--o{ body_measurements : records
+  users ||--o{ goals : sets
+  users ||--o{ nutrition_targets : has
+  goals ||--o{ nutrition_targets : derives
+
+  users {
+    uuid id PK
+    text auth_subject UK
+    text timezone
+    timestamptz deleted_at
+  }
+  profiles {
+    uuid user_id PK
+    date birth_month
+    text calculation_sex
+    numeric height_cm
+    text activity_level
+    text experience_level
+    jsonb exercise_environment
+    jsonb diet_preferences
+    bigint revision
+  }
+  consents {
+    uuid id PK
+    uuid user_id FK
+    text consent_type
+    text document_version
+    timestamptz agreed_at
+    timestamptz withdrawn_at
+  }
+  health_screenings {
+    uuid id PK
+    uuid user_id FK
+    text questionnaire_version
+    jsonb answers
+    text recommendation_scope
+    timestamptz created_at
+  }
+  body_measurements {
+    uuid id PK
+    uuid user_id FK
+    date measured_on
+    numeric weight_kg
+    numeric body_fat_pct
+    text body_fat_pct_source
+    numeric body_fat_mass_kg
+    text body_fat_mass_source
+    numeric skeletal_muscle_kg
+    numeric waist_cm
+    bigint revision
+  }
+  goals {
+    uuid id PK
+    uuid user_id FK
+    text goal_type
+    numeric start_weight_kg
+    numeric target_weight_kg
+    numeric target_body_fat_pct
+    date starts_on
+    date target_on
+    text status
+  }
+  nutrition_targets {
+    uuid id PK
+    uuid user_id FK
+    uuid goal_id FK
+    date effective_from
+    integer bmr_kcal
+    integer tdee_kcal
+    integer energy_kcal
+    integer carbohydrate_g
+    integer protein_g
+    integer fat_g
+    integer fiber_g
+    integer sodium_mg
+    integer water_ml
+    text source
+    text formula_version
+    jsonb inputs_snapshot
+  }
+```
+
+### 운동
+
+```mermaid
+erDiagram
+  users ||--o{ workout_plans : owns
+  workout_plans ||--|{ workout_plan_versions : versions
+  workout_plan_versions ||--|{ workout_routines : contains
+  workout_routines ||--o{ routine_exercises : lists
+  exercises ||--o{ routine_exercises : used_by
+  workout_plan_versions ||--|{ scheduled_workouts : schedules
+  workout_routines |o--o{ scheduled_workouts : based_on
+  scheduled_workouts ||--o{ scheduled_exercises : targets
+  scheduled_workouts |o--o| workout_logs : performed_as
+  workout_logs ||--o{ exercise_logs : contains
+  scheduled_exercises |o--o{ exercise_logs : compared_with
+  exercises ||--o{ exercise_logs : identifies
+  exercise_logs ||--o{ set_logs : records
+
+  exercises {
+    uuid id PK
+    uuid owner_user_id FK "null이면 공용"
+    text name
+    text_array primary_muscles
+    text_array equipment
+    text movement_pattern
+    text difficulty
+    jsonb guide
+  }
+  workout_plans {
+    uuid id PK
+    uuid user_id FK
+    uuid goal_id FK
+    text name
+    text origin
+    text status
+  }
+  workout_plan_versions {
+    uuid id PK
+    uuid user_id FK
+    uuid plan_id FK
+    integer version_no
+    date effective_from
+    date starts_on
+    date ends_on
+    text status
+    text change_reason
+    timestamptz confirmed_at
+  }
+  workout_routines {
+    uuid id PK
+    uuid user_id FK
+    uuid plan_version_id FK
+    text name
+    text routine_type
+  }
+  routine_exercises {
+    uuid id PK
+    uuid user_id FK
+    uuid routine_id FK
+    uuid exercise_id FK
+    integer position
+    jsonb prescription
+  }
+  scheduled_workouts {
+    uuid id PK
+    uuid user_id FK
+    uuid plan_version_id FK
+    uuid routine_id FK
+    date scheduled_on
+    text day_type
+    jsonb cardio_target
+    uuid superseded_by FK
+  }
+  scheduled_exercises {
+    uuid id PK
+    uuid user_id FK
+    uuid scheduled_workout_id FK
+    uuid exercise_id FK
+    integer position
+    integer target_sets
+    integer reps_min
+    integer reps_max
+    numeric target_weight_kg
+    integer target_seconds
+    integer rest_seconds
+  }
+  workout_logs {
+    uuid id PK
+    uuid user_id FK
+    uuid scheduled_workout_id FK
+    date performed_on
+    text status
+    integer duration_min
+    integer cardio_min
+    numeric cardio_km
+    integer effort
+    text pain_note
+    text memo
+    bigint revision
+  }
+  exercise_logs {
+    uuid id PK
+    uuid user_id FK
+    uuid workout_log_id FK
+    uuid exercise_id FK
+    uuid scheduled_exercise_id FK
+    integer position
+    text status
+  }
+  set_logs {
+    uuid id PK
+    uuid user_id FK
+    uuid exercise_log_id FK
+    integer set_no
+    numeric weight_kg
+    integer reps
+    integer seconds
+    integer reps_in_reserve
+    boolean completed
+  }
+```
+
+### 식단·생활·예산·추천
+
+```mermaid
+erDiagram
+  users ||--o{ meal_plans : owns
+  meal_plans ||--|{ meal_plan_versions : versions
+  meal_plan_versions ||--o{ scheduled_meals : schedules
+  scheduled_meals ||--o{ scheduled_meal_items : contains
+  foods ||--o{ scheduled_meal_items : planned
+  scheduled_meals |o--o| meal_logs : eaten_as
+  meal_logs ||--o{ food_intakes : contains
+  foods |o--o{ food_intakes : references
+  users ||--o{ water_logs : records
+  users ||--o{ daily_logs : records
+  users ||--o{ budgets : sets
+  users ||--o{ expenses : spends
+  users ||--o{ shopping_items : buys
+  users ||--o{ recommendations : receives
+
+  foods {
+    uuid id PK
+    uuid owner_user_id FK "null이면 공용"
+    text source
+    text source_code
+    text name
+    numeric basis_amount
+    text basis_unit
+    numeric energy_kcal
+    numeric carbohydrate_g
+    numeric protein_g
+    numeric fat_g
+    numeric fiber_g
+    numeric sodium_mg
+    text_array allergens
+  }
+  meal_plans {
+    uuid id PK
+    uuid user_id FK
+    text name
+    text origin
+  }
+  meal_plan_versions {
+    uuid id PK
+    uuid user_id FK
+    uuid meal_plan_id FK
+    integer version_no
+    date effective_from
+    text status
+  }
+  scheduled_meals {
+    uuid id PK
+    uuid user_id FK
+    uuid meal_plan_version_id FK
+    date scheduled_on
+    text meal_type
+    integer expected_cost_krw
+    text recipe
+  }
+  scheduled_meal_items {
+    uuid id PK
+    uuid user_id FK
+    uuid scheduled_meal_id FK
+    uuid food_id FK
+    numeric amount
+    text unit
+    jsonb nutrition_snapshot
+  }
+  meal_logs {
+    uuid id PK
+    uuid user_id FK
+    uuid scheduled_meal_id FK
+    date eaten_on
+    text meal_type
+    text status
+    integer actual_cost_krw
+    bigint revision
+  }
+  food_intakes {
+    uuid id PK
+    uuid user_id FK
+    uuid meal_log_id FK
+    uuid food_id FK
+    text name_snapshot
+    numeric amount
+    text unit
+    jsonb nutrition_snapshot
+    boolean unplanned
+  }
+  water_logs {
+    uuid id PK
+    uuid user_id FK
+    timestamptz drank_at
+    date local_date
+    integer amount_ml
+  }
+  daily_logs {
+    uuid user_id PK
+    date log_date PK
+    numeric sleep_hours
+    integer condition
+    integer fatigue
+    boolean diet_complete
+    text memo
+    bigint revision
+  }
+  budgets {
+    uuid id PK
+    uuid user_id FK
+    date period_start
+    text category
+    integer amount_krw
+  }
+  expenses {
+    uuid id PK
+    uuid user_id FK
+    date spent_on
+    text category
+    integer amount_krw
+    uuid meal_log_id FK
+    text memo
+  }
+  shopping_items {
+    uuid id PK
+    uuid user_id FK
+    date week_start
+    text name
+    numeric quantity
+    text unit
+    integer expected_cost_krw
+    boolean purchased
+  }
+  recommendations {
+    uuid id PK
+    uuid user_id FK
+    text recommendation_type
+    text engine_version
+    jsonb inputs_snapshot
+    jsonb proposal
+    jsonb reasons
+    text status
+    timestamptz decided_at
+  }
+```
+
+운영용으로 `sync_operations(user_id, operation_id, request_hash, result, created_at)`와 `import_batches(user_id, source_hash, counts, created_at)`를 둡니다. 로그인 라이브러리의 테이블은 별도 스키마로 관리합니다.
+
+기존 앱의 지원금 수령·사용액은 이전할 때 보존해야 합니다. `expenses`와 의미가 다르므로 `support_entries(user_id, entry_date, received_krw, used_krw, memo)`로 나눕니다. 준비운동·기상 같은 하루 체크 항목은 `checklist_entries(user_id, entry_date, item_key, checked)`, 가족 요약의 다음 계획은 `monthly_notes(user_id, month, text)`에 둡니다.
+
+## 3. 주요 제약
+
+| 대상 | 제약 |
+| --- | --- |
+| 모든 개인 테이블 | `UNIQUE (user_id, id)`, 자식의 `(user_id, parent_id)` 복합 외래 키 |
+| `workout_plan_versions` | `UNIQUE (user_id, plan_id, version_no)`, `ends_on >= starts_on` |
+| `scheduled_workouts` | 유효한 행(`superseded_by IS NULL`)만 `(user_id, plan_version_id, scheduled_on)` 유일 |
+| `workout_logs` | 같은 계획 일정에 기록 하나. 계획 외 운동은 `scheduled_workout_id`가 비어 있음 |
+| `set_logs` | `(user_id, exercise_log_id, set_no)` 유일, 중량·반복·시간은 0 이상 |
+| `body_measurements` | 체중 > 0, 체지방률 0~100, 체지방량 ≤ 체중, 출처는 `measured` 또는 `derived` |
+| `daily_logs` | 하루 하나, 수면 0~24, 컨디션·피로도 1~5 |
+| `foods` | 공용은 `(source, source_code)` 유일. 개인 음식은 소유자만 참조 |
+| 금액 | 원 단위 정수, 0 이상 |
+
+숫자는 저장소 보호를 위한 넓은 범위만 DB에서 막습니다. 추천 안전 한도는 [recommendation.md](recommendation.md)의 규칙에서 다룹니다.
+
+공용과 개인 데이터가 함께 있는 `exercises`, `foods`는 복합 외래 키만으로 소유자를 강제할 수 없습니다. 트리거로 `owner_user_id IS NULL OR owner_user_id = user_id`를 확인하고 권한 테스트를 둡니다.
+
+## 4. 계획 이력 규칙
+
+1. 초안에서는 자유롭게 편집합니다. 확정하면 일정과 목표값을 `scheduled_*`에 펼쳐 저장합니다.
+2. 변경하면 `effective_from`이 오늘 이후인 새 버전을 만듭니다. 이전 버전의 그날 이후 일정은 더 쓰지 않지만 지우지 않습니다.
+3. 오늘 이미 기록을 시작했다면 새 버전은 내일부터 적용합니다.
+4. 어떤 날짜의 목표는 `effective_from <= 날짜`인 확정 버전 중 번호가 가장 큰 것입니다.
+5. 음식 영양값과 이름은 기록할 때 복사합니다. 음식 사전이 바뀌어도 지난 섭취량은 그대로입니다.
+6. 목표 열량은 `nutrition_targets.effective_from`으로 날짜별 값을 찾습니다.
+
+## 5. 접근 통제와 색인
+
+- API는 테이블 소유자가 아닌 전용 역할로 접속합니다.
+- 개인 테이블에 RLS를 켜고 `FORCE ROW LEVEL SECURITY`를 적용합니다.
+- 요청마다 한 트랜잭션에서 `set_config('app.user_id', 검증된 ID, true)`를 실행한 뒤 조회합니다. 쿼리에도 `user_id` 조건을 넣어 이중으로 막습니다.
+- 기본 색인은 `(user_id, 날짜)`입니다. 종목별 성장 조회용으로 `exercise_logs(user_id, exercise_id, workout_log_id)`를 추가합니다.
+- 공용 사전은 API 역할에 읽기만 허용합니다.
+
+## 6. 기존 데이터 이전
+
+### 입력
+
+- 같은 주소의 `localStorage["haru26-v1"]`
+- 백업 파일 `{"version":"haru26-v1","records":{...}}`
+
+### 변환표
+
+| 기존 키 | 의미 | 새 위치 |
+| --- | --- | --- |
+| `d{n}` | 2027-01-01부터 n일째 | 실제 날짜 |
+| `min`, `cardio` | 총 운동·유산소 시간 | `workout_logs.duration_min`, `cardio_min` |
+| `w{j}{k}`, `r{j}{k}` | 그날 j번째 종목, k번째 세트의 kg·횟수 | 당시 `P.ex`로 종목을 찾아 `set_logs` |
+| `set{j}` | 종목 완료 | `exercise_logs.status` |
+| `extra`, `extraKg{e}{k}`, `extraRep{e}{k}`, `extraDone{e}` | 선택 운동 | 계획 외 `exercise_logs`, `set_logs` |
+| `warm`, `cool` | 준비·정리운동 | `checklist_entries` |
+| `time06:30`, `time12:00`, `time18:00` | 아침·점심·저녁 | `meal_logs.status` |
+| `time06:00`, `time22:00` | 기상·취침 준비 | `checklist_entries` |
+| `s1`, `s2` | 프로틴 스쿱 | `checklist_entries`. 제품 영양값이 없어 영양 합계에는 넣지 않음 |
+| `kg`, `waist`, `fat` | 체중·허리·체지방률 | `body_measurements`, 출처 `measured` |
+| `sleep`, `fatigue` | 수면·피로도 | `daily_logs` |
+| `pain` | 통증 메모 | `workout_logs.pain_note`. 운동 기록이 없는 날은 `daily_logs.memo` |
+| `cost0`~`cost4` | 항목별 지출 | `expenses` |
+| `support`, `used`, `memo` | 지원금 수령·사용, 사용처 | `support_entries` |
+| `plan{m}` | 월별 다음 계획 메모 | `monthly_notes` |
+| `buy{w}-{j}` | 주간 장보기 확인 | `shopping_items.purchased` |
+
+### 상태 변환
+
+| 기존 값 | 새 상태 |
+| --- | --- |
+| `min > 0` | 운동 기록 있음. 계획 종목을 모두 체크했으면 `completed`, 아니면 `partial` |
+| `min = 0`이고 수행한 세트 없음 | `skipped`. 기존 화면이 결석을 0으로 입력하게 안내함 |
+| `min`이 없고 세트 기록 있음 | `partial`, 시간은 비워 둠 |
+| `min = 0`인데 세트 기록 있음 | `partial`로 옮기고 확인 목록에 표시 |
+| 빈 객체, 빈 문자열, `false` | 미기록 |
+
+계획 종목이 없는 유산소일은 `cardio`가 계획 시간 이상이면 `completed`, 그보다 짧거나 비어 있으면 `partial`로 옮깁니다.
+
+### 절차
+
+1. 원본을 읽어 JSON 백업을 만들고 해시를 계산합니다.
+2. 메모리에서 변환하고 날짜·종류별 건수, 확인할 값, 모르는 키를 보여 줍니다.
+3. 사용자가 확인하면 한 트랜잭션으로 저장합니다.
+4. 저장한 값을 다시 읽어 건수와 합계를 원본과 비교합니다. 다르면 전체를 되돌립니다.
+5. 같은 해시는 다시 가져오지 않습니다. ID도 해시와 기존 키로 만들어 중복을 막습니다.
+6. 기존 `localStorage`는 지우지 않습니다. 삭제는 사용자가 따로 선택합니다.
+
+R2에서는 IndexedDB의 내용을 같은 ID로 업로드합니다. 서버에 이미 기록이 있으면 덮어쓰지 않고 [동기화 충돌 규칙](architecture.md#7-저장과-동기화-설계)을 따릅니다.
+
+## 7. 미결정 사항
+
+- `exercise_environment`, `diet_preferences`의 JSON 항목 중 검색·추천에 자주 쓰는 값은 구현할 때 열이나 관계 테이블로 바꿀지 확인합니다.
+- 삭제한 계정의 백업 보관 기간은 운영 방식과 법률 검토 후 정합니다.
