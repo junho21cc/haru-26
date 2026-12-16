@@ -14,9 +14,14 @@ Windows에서 Python 런처를 사용한다면 같은 명령에서 `python3` 대
 | `web/manifest.webmanifest` | 홈 화면에 추가할 때 쓰는 이름, 아이콘, 표시 방식 |
 | `web/sw.js` | 앱 파일을 기기에 보관해 오프라인에서 열기. 온라인이면 항상 새 파일을 먼저 받음 |
 | `web/icons/` | 홈 화면과 브라우저 탭 아이콘 |
-| `web/src/app.js` | 화면 렌더링, 기록 입력, 백업과 복원 |
+| `web/src/main.js` | 시작, 저장, 이벤트 처리, 백업과 복원 |
+| `web/src/state.js` | 화면이 함께 쓰는 상태 |
+| `web/src/domain/` | 날짜·기록 계산과 저장 형식 변환. 테스트 대상 |
+| `web/src/storage/store.js` | IndexedDB 저장소 |
+| `web/src/ui/` | 화면 HTML과 도우미 |
 | `web/src/config.js` | 브라우저에서 읽는 기본 설정 |
-| `web/src/data.js` | 운동 일정과 자세 가이드, 식단, 장보기, 예산 예시 |
+| `web/src/data/plan-2027.js` | 운동 일정과 자세 가이드, 식단, 장보기, 예산 예시 |
+| `test/` | 단위 테스트와 가상 기록 |
 | `web/src/styles.css` | 화면 레이아웃과 스타일 |
 
 ## 기존 기록과 개인 설정
@@ -25,14 +30,26 @@ Windows에서 Python 런처를 사용한다면 같은 명령에서 `python3` 대
 
 기존 서식과 같은 탭 ID를 가진 구글 시트에 연결하려면 `web/config.local.js`에 `window.HARU_SHEET_ID`를 설정합니다. 로컬 `web/index.html`에서 `src/config.js` 스크립트 바로 뒤에 `<script src="config.local.js"></script>`를 추가합니다. 개인 스크립트와 이를 불러오는 로컬 HTML 변경은 커밋에서 제외합니다.
 
-## 확장 개발 준비 `설계`
+## 테스트
 
-현재 앱에는 빌드와 자동 테스트가 없습니다. [1단계](roadmap.md#1단계-모듈-구조와-데이터-기반)에서 Node.js LTS를 개발 도구로 추가하고, 정확한 버전과 명령은 그때 이 문서에 적습니다.
+Node.js 22 이상(개발 PC는 26 LTS)이 필요합니다. 설치할 패키지는 없습니다.
 
-- 계산·추천·이전 규칙: Node 내장 테스트
-- 화면 흐름: Playwright의 모바일·데스크톱 화면
-- ES 모듈은 `file://`에서 열리지 않으므로 위의 로컬 서버를 계속 사용
-- 테스트에는 가상의 프로필과 기록만 사용하고 실제 백업은 커밋하지 않음
+```sh
+npm test
+```
+
+- `test/migrate.test.js`: 이전 형식 변환, 되돌리기, 두 번 이전, 백업 검증
+- `test/records.test.js`: 날짜, 출석, 백업 알림, 지난 세트 기록
+- `test/views.test.js`: 182일 × 6개 화면을 그려 오류, 값 누락, 인라인 이벤트가 없는지 확인
+- 테스트에는 `test/fixtures.js`의 가상 기록만 쓰고 실제 백업은 커밋하지 않습니다.
+- ES 모듈은 `file://`에서 열리지 않으므로 화면 확인은 위의 로컬 서버를 사용합니다.
+- 화면 흐름 자동 테스트(Playwright)는 아직 없습니다.
+
+## 저장소 확인
+
+기록은 IndexedDB `haru`에 있습니다. 개발자 도구의 **Application → IndexedDB → haru**에서 `days`(날짜별 기록)와 `kv`(`meta`, `sys`)를 볼 수 있습니다. 처음 실행할 때 `localStorage["haru26-v1"]`을 옮기며 원본은 지우지 않습니다. 이전을 다시 시험하려면 `haru` 데이터베이스만 지우고 새로 고칩니다.
+
+`index.html`의 콘텐츠 보안 정책(CSP)이 인라인 스크립트를 막습니다. 이벤트는 `onclick` 대신 `data-` 속성과 `main.js`의 이벤트 위임으로 연결합니다.
 
 ## 오프라인 캐시 확인
 

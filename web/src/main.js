@@ -1,0 +1,185 @@
+// 앱 시작, 저장, 이벤트 처리.
+import { S, dates, select, mon } from './state.js'
+import { kstDate, clampIndex } from './domain/dates.js'
+import { LEGACY_KEY, SCHEMA_VERSION, fromLegacy, toLegacy, toBackup, parseBackup } from './domain/migrate.js'
+import { openStore } from './storage/store.js'
+import * as V from './ui/views.js'
+
+const $ = s => document.querySelector(s)
+let store, toastTimer
+
+function toast(s) {
+  $('#toast').textContent = s
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => ($('#toast').textContent = ''), 3000)
+}
+
+function setSaveState(state) {
+  S.saveState = state
+  const el = $('header .save')
+  if (el) { el.className = 'save ' + state; el.textContent = { saving: '저장 중', saved: '기기에 저장됨', error: '저장 실패' }[state] }
+  if (state === 'error') toast('저장하지 못했어요. 저장 공간을 확인하고 백업해 두세요.')
+}
+
+function render() {
+  select()
+  $('header').innerHTML = V.header()
+  $('nav').innerHTML = V.nav()
+  $('#dates').innerHTML = V.datesBar()
+  $('#app').innerHTML = V.screen() + V.footer()
+}
+
+function go(tab, day = S.i) {
+  S.health = false
+  S.tab = tab
+  S.i = Math.max(0, Math.min(dates.length - 1, day))
+  render()
+  scrollTo(0, 0)
+}
+
+// ---------- 저장 ----------
+
+/** 선택한 날의 값을 바꿉니다. 빈 기록은 저장소에서 지웁니다. */
+function setDay(k, v) {
+  const date = dates[S.i]
+  const day = S.days[date] ? S.days[date] : (S.days[date] = S.d)
+  day[k] = v
+  if (!Object.values(day).some(x => x !== '' && x !== false)) delete S.days[date]
+  store.putDay(date, S.days[date] || {}).catch(() => {})
+}
+
+function setMeta(k, v) {
+  S.meta[k] = v
+  store.putMeta(S.meta).catch(() => {})
+}
+
+async function start() {
+  store = await openStore(setSaveState)
+  let data = await store.load()
+  if (!data) data = await migrate()
+  Object.assign(S, { days: data.days, meta: data.meta, sys: data.sys })
+  S.today = kstDate()
+  S.start = clampIndex(dates, S.today)
+  S.i = S.start
+  render()
+  if (store.kind !== 'indexeddb') toast('이 브라우저는 기본 저장소를 사용해요. 백업을 자주 받아 두세요.')
+}
+
+/** 처음 실행할 때 이전 형식(haru26-v1)을 옮깁니다. 원본은 지우지 않습니다. */
+async function migrate() {
+  let legacy = {}, from = null
+  const raw = localStorage.getItem(LEGACY_KEY)
+  if (raw) {
+    try { legacy = JSON.parse(raw); from = LEGACY_KEY } catch { toast('이전 기록을 읽지 못했어요. 원본은 그대로 남아 있어요.') }
+  }
+  const { days, meta } = fromLegacy(legacy, dates)
+  const data = { days, meta, sys: { schemaVersion: SCHEMA_VERSION, createdAt: new Date().toISOString(), migratedFrom: from } }
+  await store.replaceAll(data)
+  return data
+}
+
+// ---------- 입력 ----------
+
+const invalid = (el, k) => el.type == 'number' && (+el.value < 0 || k == 'sleep' && +el.value > 24 ||
+  k == 'fatigue' && el.value && (!Number.isInteger(+el.value) || +el.value > 5 || +el.value < 1) || k == 'fat' && +el.value > 100)
+
+document.addEventListener('input', e => {
+  const el = e.target, k = el.dataset.k
+  if (!k) return
+  if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
+  const v = el.type == 'checkbox' ? el.checked : el.value
+  el.dataset.owner == 'meta' ? setMeta(k, v) : setDay(k, v)
+  // 화면 전체를 다시 그리지 않고 바뀐 숫자만 고칩니다.
+  if (S.tab == 3) $('#total').innerHTML = V.totals()
+  if (S.tab == 0 && k == 'min') { const n = V.weekCount(); $('.card progress').value = n; $('#attend').textContent = n + ' / 5회' }
+  if (S.tab == 1 && $('#count')) $('#count').textContent = V.count()
+  if (S.tab == 5) $('#report').textContent = V.report()
+})
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-go],[data-day],[data-action]')
+  if (!el || el.tagName == 'INPUT' || el.tagName == 'SELECT') return
+  if (el.dataset.go !== undefined || el.dataset.day !== undefined) {
+    return go(el.dataset.go !== undefined ? +el.dataset.go : S.tab, el.dataset.day !== undefined ? +el.dataset.day : S.i)
+  }
+  const actions = {
+    backup, 'backup-legacy': backupLegacy, print: () => window.print(),
+    share, 'copy-report': () => copy(V.report()),
+    'copy-extra': () => { const t = V.extraText(); t ? copy(t) : toast('수행 기록을 먼저 입력하세요.') },
+    transfer: () => copy(V.transferText(+el.dataset.n)),
+  }
+  actions[el.dataset.action]?.()
+})
+
+document.addEventListener('change', e => {
+  const el = e.target
+  switch (el.dataset.action) {
+    case 'pick-date': if (dates.includes(el.value)) go(S.tab, dates.indexOf(el.value)); break
+    case 'extra': setDay('extra', el.value); $('#optionbody').innerHTML = V.optionBody(); break
+    case 'family-month': go(5, dates.findIndex((d, j) => mon(j) == +el.value)); break
+    case 'health': S.health = el.checked; $('#report').textContent = V.report(); break
+    case 'restore': restore(el); break
+  }
+})
+
+// ---------- 공유·백업 ----------
+
+async function share() {
+  if (navigator.share) {
+    try { await navigator.share({ text: V.report() }); return } catch (e) { if (e.name == 'AbortError') return }
+  }
+  copy(V.report())
+}
+
+async function copy(s) {
+  if (!s.trim()) return toast('먼저 기록을 입력해 주세요')
+  try { await navigator.clipboard.writeText(s); toast('복사했어요. 원하는 곳에 붙여넣으세요.') } catch { prompt('아래 내용을 복사하세요.', s) }
+}
+
+function download(obj, name) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+}
+
+function backup() {
+  setMeta('lastBackup', S.today)
+  if (S.tab == 0) render()
+  download(toBackup(S), 'haru-' + S.today + '.json')
+}
+
+const backupLegacy = () => download(toLegacy(S, dates), 'haru26-' + S.today + '.json')
+
+async function restore(el) {
+  let data
+  try { data = parseBackup(JSON.parse(await el.files[0].text()), dates) } catch { el.value = ''; return toast('올바른 백업 파일을 선택하세요.') }
+  if (!confirm('지금 기록을 백업 내용으로 교체할까요?')) { el.value = ''; return }
+  try {
+    await store.replaceAll({ ...data, sys: { ...S.sys, restoredAt: new Date().toISOString() } })
+    Object.assign(S, data)
+    go(4)
+    toast('백업을 복원했어요.')
+  } catch { toast('복원하지 못했어요. 기존 기록은 그대로예요.') }
+}
+
+// ---------- 날짜 갱신 ----------
+
+function refreshToday() {
+  const t = kstDate()
+  if (t == S.today || document.activeElement?.matches('input,select,textarea')) return
+  const wasToday = S.i == S.start
+  S.today = t
+  S.start = clampIndex(dates, t)
+  wasToday ? go(S.tab, S.start) : render()
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshToday() })
+setInterval(refreshToday, 60000)
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')
+
+start().catch(err => {
+  console.error(err)
+  $('#app').innerHTML = '<div class=card><b>앱을 열지 못했어요.</b><p>브라우저를 새로 고쳐 주세요. 기록은 지우지 않았어요.</p></div>'
+})
