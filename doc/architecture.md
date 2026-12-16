@@ -5,13 +5,23 @@
 ## 1. 현재 구조 `구현됨`
 
 ```text
-GitHub (main) ── Actions ── GitHub Pages (web/)
-                                 │
-                              브라우저 ── localStorage "haru26-v1"
-                                 └────── JSON 백업 파일 / 구글 시트 수동 복사
+GitHub ── Actions: npm test ──(통과)── GitHub Pages (web/)
+                                          │
+                                       브라우저 ── IndexedDB "haru" (스키마 2)
+                                          ├────── localStorage "haru26-v1" (이전 원본, 읽기만)
+                                          └────── JSON 백업 파일 / 구글 시트 수동 복사
 ```
 
-빌드 도구와 서버가 없는 정적 앱입니다. `data.js`의 계획과 `app.js`의 화면·계산·저장 코드가 전역 변수를 공유합니다. 게시 주소는 [junho21cc.github.io/haru-26](https://junho21cc.github.io/haru-26/)입니다.
+빌드 도구와 서버가 없는 정적 앱입니다. 1단계(2026-12-16)에서 ES 모듈로 나누었습니다. 게시 주소는 [junho21cc.github.io/haru-26](https://junho21cc.github.io/haru-26/)입니다.
+
+| 모듈 | 책임 |
+| --- | --- |
+| `main.js` | 시작, 이전 형식 옮기기, 저장 호출, 이벤트 위임, 백업·복원, 날짜 갱신 |
+| `state.js` | 화면이 함께 읽는 상태와 계획 데이터 |
+| `domain/` | 날짜·기록 계산, 저장 형식 변환과 백업 검증. DOM과 저장소를 모르는 순수 함수 |
+| `storage/store.js` | IndexedDB 읽기·쓰기, 순서대로 쓰기, 저장 상태 알림, localStorage 대체 |
+| `ui/` | 상태를 읽어 HTML 문자열만 만듦. 버튼은 `data-go`, `data-day`, `data-action` 속성으로 표시 |
+| `data/plan-2027.js` | 기존 26주 계획 |
 
 ## 2. 설계 원칙 `설계`
 
