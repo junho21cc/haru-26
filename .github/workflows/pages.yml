@@ -5,7 +5,10 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'test/**'
+      - 'package.json'
       - '.github/workflows/pages.yml'
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -13,13 +16,24 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+      - run: npm test
+
+  deploy:
+    # 테스트가 실패하면 배포하지 않습니다. PR에서는 테스트만 실행합니다.
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
