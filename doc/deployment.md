@@ -8,8 +8,16 @@ GitHub 저장소의 **Settings → Pages → Build and deployment**에서 게시
 
 프로젝트 사이트는 저장소 이름이 포함된 하위 경로로 제공되므로 HTML과 CSS에서 앱 리소스를 상대 경로로 참조합니다. 첫 배포 후 게시 주소에서 화면과 스타일이 로드되는지 확인합니다. [GitHub Pages 사이트 유형](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#types-of-github-pages-sites)
 
-## API와 Neon
+워크플로 파일은 `workflow` 권한이 있는 Git 인증이나 GitHub 웹 화면에서만 수정할 수 있습니다.
 
-API를 별도의 HTTPS 실행 환경에 배포하고, 해당 환경에 `DATABASE_URL`을 비밀 환경 변수로 설정합니다. 웹에는 공개 설정으로 API 주소를 넣습니다. [Neon 연결 문서](https://neon.com/docs/connect/connect-from-any-app)
+## API와 Neon `설계`
 
-개발용 Neon 환경에서 스키마 변경을 확인한 뒤 운영 환경에 적용합니다. 웹과 API의 출처가 다르면 API의 CORS 설정에 실제 웹 출처를 등록합니다. 배포 후 로그인, 기록 저장·조회와 미인증 요청 차단을 확인합니다.
+로그인을 도입할 때 화면과 API를 Cloudflare Workers의 한 주소에서 제공하는 안을 권장합니다. 이유와 다른 안은 [호스팅 비교](architecture.md#4-호스팅과-주소-미결정-d1)에 있습니다. 외부 서비스 생성, 유료 전환, 운영 배포는 사용자 승인을 받은 뒤 진행합니다.
+
+1. Neon 싱가포르 리전에 개발 환경을 만들고 마이그레이션을 적용합니다.
+2. Workers 개발 환경에 [비밀 값](security.md#6-비밀-값)을 등록하고 권한 테스트를 실행합니다.
+3. 운영 DB의 복원 지점을 확인한 뒤 호환되는 마이그레이션을 먼저 적용합니다.
+4. API와 화면을 배포하고 로그인, 저장·조회, 미인증 차단, 다른 계정 접근 차단을 확인합니다.
+5. 문제가 있으면 이전 Worker 버전으로 되돌립니다. DB는 되돌리는 마이그레이션보다 추가 수정으로 복구하는 것을 우선합니다.
+
+주소를 옮길 때는 기존 Pages를 유지하면서 백업과 새 주소 안내를 제공합니다. 브라우저 기록은 새 주소로 자동 이동하지 않습니다.
