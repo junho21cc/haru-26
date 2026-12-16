@@ -460,6 +460,20 @@ erDiagram
 
 - `kv.sys`가 있으면 다시 옮기지 않습니다. 한 트랜잭션으로 저장해 중간에 실패하면 아무것도 남지 않습니다.
 - 원본 `localStorage`는 지우지 않습니다. 분석 화면의 **이전 형식으로 받기**로 `haru26-v1` 백업을 만들어 이전 버전 앱에서 복원할 수 있습니다.
+
+### 2단계에서 추가한 값 `구현됨`
+
+스키마 버전은 그대로 2이고, `kv.meta`에 아래 키를 더합니다. 키가 없으면 비어 있는 것으로 봅니다.
+
+| 키 | 내용 | 나중에 옮길 테이블 |
+| --- | --- | --- |
+| `profile` | `birth`(YYYY-MM), `sex`, `cm`, `kg`, `bodyFat`, `muscleKg`, `activity` | `profiles`, `body_measurements` |
+| `goal` | `type`, `targetKg`, `targetDate`, `strength` | `goals` |
+| `health` | 건강 확인 응답(참인 항목만) | `health_screenings` |
+| `manual` | 직접 입력 중인 목표 값 | — |
+| `targets` | 확정한 목표 목록. `at`, `source`(`auto`·`manual`), `version`, `kcal`, `protein`, `fat`, `carb` 등. 마지막 값이 현재 목표 | `nutrition_targets` |
+
+목표 계산에 쓰는 체중은 최근 30일 안의 아침 체중 기록이 있으면 그 값, 없으면 `profile.kg`입니다.
 - 새 백업 형식은 `{"format":"haru","schemaVersion":2,"days":{...},"meta":{...}}`이고, 복원은 두 형식을 모두 받습니다.
 - 아래 절차의 해시 비교, 미리보기, 저장 후 재검증은 아직 없습니다. 테이블 분리 때 함께 구현합니다.
 

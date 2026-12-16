@@ -1,9 +1,10 @@
 // 앱 파일을 기기에 보관해 오프라인에서도 열리게 합니다.
 // 온라인이면 항상 새 파일을 먼저 받고, 실패할 때만 보관본을 씁니다.
-const CACHE = 'haru-v2'
+const CACHE = 'haru-v3'
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'src/styles.css', 'src/config.js', 'src/main.js', 'src/state.js',
   'src/data/plan-2027.js', 'src/domain/dates.js', 'src/domain/records.js', 'src/domain/migrate.js', 'src/storage/store.js',
-  'src/ui/html.js', 'src/ui/views.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png']
+  'src/domain/nutrition.js', 'src/domain/screening.js', 'src/domain/profile.js',
+  'src/ui/html.js', 'src/ui/views.js', 'src/ui/profile-view.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png']
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()))

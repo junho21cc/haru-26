@@ -4,6 +4,9 @@ import { kstDate, clampIndex } from './domain/dates.js'
 import { LEGACY_KEY, SCHEMA_VERSION, fromLegacy, toLegacy, toBackup, parseBackup } from './domain/migrate.js'
 import { openStore } from './storage/store.js'
 import * as V from './ui/views.js'
+import * as PV from './ui/profile-view.js'
+import { evaluate } from './domain/profile.js'
+import { num } from './domain/records.js'
 
 const $ = s => document.querySelector(s)
 let store, toastTimer
@@ -53,6 +56,38 @@ function setMeta(k, v) {
   store.putMeta(S.meta).catch(() => {})
 }
 
+/** 내 정보처럼 묶음으로 저장하는 값 (meta.profile.kg 등) */
+const GROUPS = ['profile', 'goal', 'health', 'manual']
+function setGroup(group, k, v) {
+  const next = { ...(S.meta[group] || {}), [k]: v }
+  if (v === '' || v === false) delete next[k]
+  setMeta(group, next)
+}
+
+/** 목표를 확정합니다. 이전 목표는 지우지 않고 기록으로 남깁니다. */
+function saveTarget(source) {
+  let t
+  if (source === 'auto') {
+    const e = evaluate(S.meta, S.days, S.today)
+    if (e.status !== 'ok' || e.result.conflicts.length) return toast('지금 입력으로는 목표를 확정할 수 없어요.')
+    const { version, kcal, protein, fat, carb, fiber, sodiumMax, water } = e.result
+    t = { version, kcal, protein, fat, carb, fiber, sodiumMax, water, input: e.input }
+  } else {
+    // 비운 칸은 0이 아니라 '정하지 않음'으로 둡니다.
+    const m = S.meta.manual || {}, kcal = num(m.kcal)
+    if (!(kcal >= 800 && kcal <= 6000)) return toast('열량은 800~6,000kcal로 입력해 주세요.')
+    t = { kcal }
+    for (const k of ['protein', 'fat', 'carb']) {
+      if (m[k] === undefined || m[k] === '') continue
+      if (!(num(m[k]) >= 0 && num(m[k]) <= 600)) return toast('영양소는 0~600g으로 입력해 주세요.')
+      t[k] = num(m[k])
+    }
+  }
+  setMeta('targets', [...(S.meta.targets || []), { at: S.today, source, ...t }])
+  $('#plan').innerHTML = PV.planCard()
+  toast('목표를 확정했어요. 홈에 표시돼요.')
+}
+
 async function start() {
   store = await openStore(setSaveState)
   let data = await store.load()
@@ -88,7 +123,11 @@ document.addEventListener('input', e => {
   if (!k) return
   if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
   const v = el.type == 'checkbox' ? el.checked : el.value
-  el.dataset.owner == 'meta' ? setMeta(k, v) : setDay(k, v)
+  const owner = el.dataset.owner
+  if (GROUPS.includes(owner)) setGroup(owner, k, v)
+  else owner == 'meta' ? setMeta(k, v) : setDay(k, v)
+  // 직접 입력칸은 결과 카드 안에 있어서, 다시 그리면 입력 중인 칸을 잃습니다.
+  if (S.tab == 6 && owner != 'manual') { $('#plan').innerHTML = PV.planCard(); $('#composition').innerHTML = PV.composition() }
   // 화면 전체를 다시 그리지 않고 바뀐 숫자만 고칩니다.
   if (S.tab == 3) $('#total').innerHTML = V.totals()
   if (S.tab == 0 && k == 'min') { const n = V.weekCount(); $('.card progress').value = n; $('#attend').textContent = n + ' / 5회' }
@@ -107,6 +146,7 @@ document.addEventListener('click', e => {
     share, 'copy-report': () => copy(V.report()),
     'copy-extra': () => { const t = V.extraText(); t ? copy(t) : toast('수행 기록을 먼저 입력하세요.') },
     transfer: () => copy(V.transferText(+el.dataset.n)),
+    'save-target': () => saveTarget('auto'), 'save-manual': () => saveTarget('manual'),
   }
   actions[el.dataset.action]?.()
 })
