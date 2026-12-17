@@ -6,6 +6,7 @@ import { openStore } from './storage/store.js'
 import * as V from './ui/views.js'
 import * as PV from './ui/profile-view.js'
 import * as PL from './ui/plan-view.js'
+import * as Sync from './services/sync.js'
 import { recommend } from './domain/recommend.js'
 import { planVersion, checkDraft } from './domain/plan.js'
 import { evaluate } from './domain/profile.js'
@@ -27,7 +28,7 @@ function toast(s) {
 function setSaveState(state) {
   S.saveState = state
   const el = $('header .save')
-  if (el) { el.className = 'save ' + state; el.textContent = { saving: '저장 중', saved: '기기에 저장됨', error: '저장 실패' }[state] }
+  if (el) { el.className = 'save ' + state; el.textContent = V.saveLabel() }
   if (state === 'error') toast('저장하지 못했어요. 저장 공간을 확인하고 백업해 두세요.')
 }
 
@@ -56,11 +57,13 @@ function setDay(k, v) {
   day[k] = v
   if (!Object.values(day).some(x => x !== '' && x !== false)) delete S.days[date]
   store.putDay(date, S.days[date] || {}).catch(() => {})
+  trackSync('day', date, k, v)
 }
 
 function setMeta(k, v) {
   S.meta[k] = v
   store.putMeta(S.meta).catch(() => {})
+  trackSync('meta', 'meta', k, v)
 }
 
 /** 내 정보처럼 묶음으로 저장하는 값 (meta.profile.kg 등) */
@@ -99,13 +102,15 @@ async function start() {
   store = await openStore(setSaveState)
   let data = await store.load()
   if (!data) data = await migrate()
-  Object.assign(S, { days: data.days, meta: data.meta, sys: data.sys })
+  Object.assign(S, { days: data.days, meta: data.meta, sys: data.sys, syncState: data.sync || Sync.emptyState() })
   setPlans(data.plans)
   S.today = kstDate()
   S.start = clampIndex(dates, S.today)
   S.i = S.start
+  loginNotice()
   render()
   if (store.kind !== 'indexeddb') toast('이 브라우저는 기본 저장소를 사용해요. 백업을 자주 받아 두세요.')
+  checkServer()
 }
 
 /** 처음 실행할 때 이전 형식(haru26-v1)을 옮깁니다. 원본은 지우지 않습니다. */
@@ -191,6 +196,14 @@ document.addEventListener('click', e => {
     'myfood-remove': () => { setMeta('foods', (S.meta.foods || []).filter((_, n) => n !== +el.dataset.n)); renderKeep() },
     'copy-meals': () => copyFrom(+el.dataset.back),
     period: () => { S.period = el.dataset.kind; render() },
+    'sync-login': () => { location.href = '/api/v1/auth/google/start' },
+    'sync-consent': consentAndLink,
+    'sync-now': () => runSync(true),
+    'sync-revoke': revoke,
+    'sync-logout': logout,
+    'sync-delete': deleteAccount,
+    'conflict-pick': () => pickConflicts([S.syncState.conflicts[+el.dataset.n]], el.dataset.pick),
+    'conflict-all': () => pickConflicts([...S.syncState.conflicts], el.dataset.pick),
   }
   actions[el.dataset.action]?.()
 })
@@ -292,6 +305,155 @@ function copyFrom(back) {
   toast(`${+from.slice(5, 7)}월 ${+from.slice(8)}일 식단을 복사했어요.`)
 }
 
+// ---------- 서버 동기화 ----------
+// 기기 저장이 먼저입니다. 서버가 없거나 연결이 끊겨도 기록은 그대로 남고, 다시 연결되면 보냅니다.
+
+const api = (path, init = {}) => fetch(path, { credentials: 'same-origin', ...init })
+let syncTimer, syncRunning = false, retryMs = 5000
+
+const saveSync = () => store.putSync(S.syncState).catch(() => {})
+const consented = () => { const m = S.server.me, v = m?.consentVersion; return !!m && m.consents?.health?.version === v && m.consents?.overseas?.version === v }
+
+function trackSync(kind, key, field, value) {
+  if (!S.syncState?.linked) return
+  Sync.track(S.syncState, kind, key, field, value)
+  saveSync()
+  clearTimeout(syncTimer)
+  syncTimer = setTimeout(runSync, 2000)
+}
+
+/** 이 주소에 API가 있는지, 로그인했는지 확인합니다. GitHub Pages에서는 API가 없습니다. */
+async function checkServer() {
+  try {
+    const res = await api('/api/v1/me')
+    const body = res.headers.get('Content-Type')?.includes('application/json') ? await res.json() : null
+    S.server.available = !!body && (res.ok || body.error?.code === 'LOGIN_REQUIRED')
+    S.server.me = res.ok ? body : null
+  } catch { S.server.available = false }
+  if (consented()) runSync()
+  else refreshSyncView()
+}
+
+function refreshSyncView() {
+  const el = $('header .save')
+  if (el) el.textContent = V.saveLabel()
+  if (S.tab == 6 && !document.activeElement?.matches('input,select,textarea')) renderKeep()
+}
+
+const localValue = (kind, key, f) => kind === 'day' ? S.days[key]?.[f] : kind === 'meta' ? S.meta[f] : S.plans
+
+/** 서버에서 받은 값을 기기에 저장합니다. 다시 보내지 않습니다. */
+function applyUpdates(updates) {
+  const days = new Set()
+  let meta = false, plans = false
+  for (const { kind, key, field, value } of updates) {
+    if (kind === 'day') { (S.days[key] ??= {})[field] = value; days.add(key) }
+    else if (kind === 'meta') { S.meta[field] = value; meta = true }
+    else if (Array.isArray(value)) { setPlans(value); plans = true }
+  }
+  for (const d of days) {
+    if (!Object.values(S.days[d]).some(x => x !== '' && x !== false)) delete S.days[d]
+    store.putDay(d, S.days[d] || {}).catch(() => {})
+  }
+  if (meta) store.putMeta(S.meta).catch(() => {})
+  if (plans) { store.putPlans(S.plans).catch(() => {}); S.i = Math.min(S.i, dates.length - 1); S.start = clampIndex(dates, S.today) }
+}
+
+async function runSync(manual = false) {
+  if (syncRunning || !consented()) return
+  syncRunning = true
+  clearTimeout(syncTimer)
+  S.server.status = 'syncing'
+  const first = !S.syncState.linked
+  if (first) Sync.trackAll(S.syncState, S)
+  const r = await Sync.cycle(S.syncState, api, localValue)
+  applyUpdates(r.updates)
+  saveSync()
+  syncRunning = false
+  S.server.status = r.status
+  if (r.ok) {
+    retryMs = 5000
+    S.server.lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+    if (first) toast('기기 기록을 서버와 맞췄어요.')
+    else if (manual) toast('동기화했어요.')
+  } else if (r.status === 'login') { S.server.me = null; toast('다시 로그인해야 동기화할 수 있어요. 기록은 기기에 남아 있어요.') }
+  else if (r.status === 'offline' || r.status === 'error') { syncTimer = setTimeout(runSync, retryMs); retryMs = Math.min(retryMs * 2, 300000) }
+  if (r.conflicts) toast(`두 기기에서 다르게 바뀐 값이 ${r.conflicts}개 있어요. 내 정보에서 골라 주세요.`)
+  // 입력 중이면 다시 그리지 않습니다. 받은 값은 다음에 그릴 때 보여요.
+  if (r.updates.length && !document.activeElement?.matches('input,select,textarea')) renderKeep()
+  else refreshSyncView()
+}
+
+async function consentAndLink() {
+  if (!$('#consent-health').checked || !$('#consent-overseas').checked) return toast('두 항목에 모두 동의해야 서버에 보관할 수 있어요.')
+  for (const kind of ['health', 'overseas']) {
+    const res = await api('/api/v1/consents', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, granted: true }) })
+    if (!res.ok) return toast('동의를 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.')
+    S.server.me.consents = (await res.json()).consents
+  }
+  await runSync()
+}
+
+async function revoke() {
+  if (!confirm('서버로 보내기를 멈출까요? 이 기기에서는 계속 쓸 수 있고, 서버에 있는 기록은 계정을 삭제해야 지워져요.')) return
+  const res = await api('/api/v1/consents', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'health', granted: false }) })
+  if (!res.ok) return toast('철회하지 못했어요. 잠시 뒤 다시 시도해 주세요.')
+  S.server.me.consents = (await res.json()).consents
+  S.syncState = Sync.emptyState()
+  saveSync()
+  renderKeep()
+  toast('동의를 철회했어요. 이제 서버로 보내지 않아요.')
+}
+
+/** 공유 기기라면 기기 기록도 지울 수 있게 묻습니다. 보내지 못한 기록이 있으면 먼저 알립니다. (security.md 5절) */
+async function logout() {
+  const waiting = S.syncState.outbox.length
+  if (waiting && !confirm(`아직 서버로 보내지 못한 기록 ${waiting}건이 있어요. 그래도 로그아웃할까요?`)) return
+  await api('/api/v1/auth/logout', { method: 'POST' }).catch(() => {})
+  S.server.me = null
+  S.syncState = Sync.emptyState()
+  saveSync()
+  if (confirm('이 기기의 기록도 지울까요? 다른 사람과 함께 쓰는 기기라면 지우세요. 지우지 않으면 그대로 남아요.')) {
+    await store.replaceAll({ days: {}, meta: {}, plans: [], sys: { ...S.sys, clearedAt: new Date().toISOString() } })
+    return location.reload()
+  }
+  renderKeep()
+  toast('로그아웃했어요.')
+}
+
+async function deleteAccount() {
+  if (!S.server.me.recentLogin) { toast('본인 확인을 위해 다시 로그인해 주세요.'); location.href = '/api/v1/auth/google/start'; return }
+  if (!confirm('계정과 서버의 기록을 모두 지울까요? 이 기기의 기록은 남아요. 되돌릴 수 없어요.')) return
+  const res = await api('/api/v1/me', { method: 'DELETE' })
+  if (!res.ok) return toast('삭제하지 못했어요. 다시 로그인한 뒤 시도해 주세요.')
+  S.server.me = null
+  S.syncState = Sync.emptyState()
+  saveSync()
+  renderKeep()
+  toast('계정과 서버 기록을 지웠어요.')
+}
+
+function pickConflicts(list, pick) {
+  const updates = list.filter(Boolean).map(c => Sync.resolve(S.syncState, c, pick)).filter(Boolean)
+  applyUpdates(updates)
+  saveSync()
+  renderKeep()
+  runSync()
+}
+
+/** 로그인에서 돌아왔을 때 결과를 알리고 주소를 정리합니다. */
+function loginNotice() {
+  const p = new URLSearchParams(location.search), r = p.get('login')
+  if (location.hash === '#sync') S.tab = 6
+  if (!r) return
+  history.replaceState(null, '', location.pathname)
+  const text = { ok: '로그인했어요.', 'not-allowed': '허용하지 않은 계정이에요.', denied: '로그인을 취소했어요.', state: '로그인을 다시 시도해 주세요.', token: '로그인을 확인하지 못했어요. 다시 시도해 주세요.' }[r]
+  if (text) setTimeout(() => toast(text), 300)
+}
+
+addEventListener('online', () => runSync())
+setInterval(() => { if (!document.hidden) runSync() }, 60000)
+
 // ---------- 운동 계획 ----------
 
 function pickDate(d) {
@@ -317,6 +479,7 @@ function savePlan(next, message) {
   S.pending = []
   setPlans(plans)
   store.putPlans(plans).catch(() => {})
+  trackSync('plans', 'plans', 'list', S.plans)
   S.i = Math.min(S.i, dates.length - 1)
   S.start = clampIndex(dates, S.today)
   render()
@@ -412,6 +575,7 @@ async function restore(el) {
     await store.replaceAll({ ...data, sys: { ...S.sys, restoredAt: new Date().toISOString() } })
     Object.assign(S, { days: data.days, meta: data.meta })
     setPlans(data.plans)
+    if (S.syncState.linked) { Sync.trackAll(S.syncState, S); saveSync(); runSync() }
     S.start = clampIndex(dates, S.today)
     go(4, S.start)
     toast('백업을 복원했어요.')
@@ -428,7 +592,7 @@ function refreshToday() {
   S.start = clampIndex(dates, t)
   wasToday ? go(S.tab, S.start) : render()
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshToday() })
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshToday(); runSync() } })
 setInterval(refreshToday, 60000)
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')

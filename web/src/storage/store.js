@@ -1,5 +1,6 @@
 // 기기 저장소. IndexedDB를 쓰고, 열 수 없으면 localStorage(haru-v2)를 씁니다.
-// 저장 데이터: days(날짜별 하루 기록), kv의 meta(그 밖의 사용자 값), plans(운동 계획 버전), sys(스키마 버전과 이전 정보).
+// 저장 데이터: days(날짜별 하루 기록), kv의 meta(그 밖의 사용자 값), plans(운동 계획 버전), sys(스키마 버전과 이전 정보),
+// sync(서버 동기화 상태: 보낼 작업, 필드별 기준 버전, 충돌. 이 기기에만 해당).
 // 이전 형식 localStorage(haru26-v1)는 읽기만 하고 지우지 않습니다. 되돌리기용 원본입니다.
 
 const DB_NAME = 'haru'
@@ -28,14 +29,15 @@ function idbBackend(db) {
     kind: 'indexeddb',
     async load() {
       const tx = db.transaction(['days', 'kv'])
-      const [rows, meta, plans, sys] = await Promise.all([
+      const [rows, meta, plans, sys, sync] = await Promise.all([
         done(tx.objectStore('days').getAll()),
         done(tx.objectStore('kv').get('meta')),
         done(tx.objectStore('kv').get('plans')),
         done(tx.objectStore('kv').get('sys')),
+        done(tx.objectStore('kv').get('sync')),
       ])
       if (!sys) return null
-      return { days: Object.fromEntries(rows.map(r => [r.date, r.values])), meta: meta || {}, plans: plans || [], sys }
+      return { days: Object.fromEntries(rows.map(r => [r.date, r.values])), meta: meta || {}, plans: plans || [], sys, sync: sync || null }
     },
     async putDay(date, values) {
       const tx = db.transaction('days', 'readwrite')
@@ -50,6 +52,11 @@ function idbBackend(db) {
     async putPlans(plans) {
       const tx = db.transaction('kv', 'readwrite')
       tx.objectStore('kv').put(plans, 'plans')
+      await finished(tx)
+    },
+    async putSync(sync) {
+      const tx = db.transaction('kv', 'readwrite')
+      tx.objectStore('kv').put(sync, 'sync')
       await finished(tx)
     },
     /** 한 트랜잭션으로 전체를 바꿉니다. 실패하면 아무것도 바뀌지 않습니다. */
@@ -71,7 +78,7 @@ function localBackend() {
   const write = data => localStorage.setItem(FALLBACK_KEY, JSON.stringify(data))
   return {
     kind: 'localstorage',
-    async load() { const d = read(); return d && { plans: [], ...d } },
+    async load() { const d = read(); return d && { plans: [], sync: null, ...d } },
     async putDay(date, values) {
       const data = read()
       if (Object.keys(values).length) data.days[date] = values; else delete data.days[date]
@@ -79,7 +86,8 @@ function localBackend() {
     },
     async putMeta(meta) { const data = read(); data.meta = meta; write(data) },
     async putPlans(plans) { const data = read(); data.plans = plans; write(data) },
-    async replaceAll(data) { write(data) },
+    async putSync(sync) { const data = read(); data.sync = sync; write(data) },
+    async replaceAll(data) { write({ ...data, sync: read()?.sync ?? null }) },
   }
 }
 
@@ -116,6 +124,7 @@ export async function openStore(onStatus = () => {}) {
     putDay: (date, values) => run(() => backend.putDay(date, structuredClone(values))),
     putMeta: meta => run(() => backend.putMeta(structuredClone(meta))),
     putPlans: plans => run(() => backend.putPlans(structuredClone(plans))),
+    putSync: sync => run(() => backend.putSync(structuredClone(sync))),
     replaceAll: data => run(() => backend.replaceAll(structuredClone(data))),
   }
 }

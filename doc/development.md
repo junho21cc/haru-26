@@ -32,9 +32,10 @@ Windows에서 Python 런처를 사용한다면 같은 명령에서 `python3` 대
 
 ## 테스트
 
-Node.js 22 이상(개발 PC는 26 LTS)이 필요합니다. 설치할 패키지는 없습니다.
+Node.js 22 이상(개발 PC는 26 LTS)이 필요합니다. 처음 한 번 `npm ci`로 패키지(Neon 드라이버, 테스트용 PGlite)를 설치합니다.
 
 ```sh
+npm ci
 npm test
 ```
 
@@ -43,7 +44,26 @@ npm test
 - `test/views.test.js`: 182일 × 6개 화면을 그려 오류, 값 누락, 인라인 이벤트가 없는지 확인
 - 테스트에는 `test/fixtures.js`의 가상 기록만 쓰고 실제 백업은 커밋하지 않습니다.
 - ES 모듈은 `file://`에서 열리지 않으므로 화면 확인은 위의 로컬 서버를 사용합니다.
+- `test/api.test.js`, `test/sync.test.js`: PGlite(WASM PostgreSQL)에 `db/001_init.sql`을 적용하고 로그인, 계정 분리, RLS, 동기화 충돌, 두 기기 흐름을 확인
 - 화면 흐름 자동 테스트(Playwright)는 아직 없습니다.
+
+## 서버와 동기화
+
+```sh
+node api/dev.js 8096
+```
+
+`web/`과 API를 함께 띄우고 DB는 메모리의 PGlite를 씁니다(끄면 사라짐). Google 대신 `http://localhost:8096/api/v1/auth/dev-login?email=dev@example.com`으로 로그인합니다. 이 경로는 `api/dev.js`에만 있고 Workers에는 없습니다.
+
+| 위치 | 내용 |
+| --- | --- |
+| `api/src/worker.js` | Workers 진입점. `/api/*` 밖은 정적 파일 |
+| `api/src/app.js` | 경로, Origin 검사, 동의 확인 |
+| `api/src/auth.js` | Google 로그인, 세션 쿠키 |
+| `api/src/sync.js` | 작업 적용, 충돌, 변경 내려받기 |
+| `api/src/db.js` | Neon·PGlite 연결과 사용자별 RLS 설정 |
+| `db/` | SQL 마이그레이션과 적용 스크립트 |
+| `web/src/services/sync.js` | 앱의 전송 대기열, 받기, 충돌 고르기 |
 
 ## 저장소 확인
 

@@ -1,6 +1,20 @@
 # API 명세 초안
 
-기준일: 2026-12-14. R2용 `설계`이며 구현된 API는 없습니다. MVP는 같은 작업을 브라우저 안의 서비스 모듈로 처리합니다.
+기준일: 2026-12-14. R2용 `설계`입니다.
+
+## 5단계에서 구현한 경로 `구현됨`
+
+| 메서드 | 경로 | 설명 |
+| --- | --- | --- |
+| GET | `/api/v1/auth/google/start`, `/auth/google/callback` | Google 로그인. 끝나면 `/?login=ok#sync` 등으로 돌아감 |
+| POST | `/auth/logout` | 세션 폐기 |
+| GET / DELETE | `/me` | 내 정보·동의 상태 / 계정 삭제(로그인 10분 안) |
+| PUT | `/consents` | `{ kind: 'health' \| 'overseas', granted }` |
+| POST | `/sync/push` | 아래 3절 동기화 전송. 결과 `applied`·`duplicate`·`conflict`·`rejected` |
+| GET | `/sync/changes?cursor=` | `{ records: [{ kind, key, fields, revision }], cursor, more }` |
+| GET | `/export` | 내 서버 데이터 전체 |
+
+작업 형식은 `{ operationId, kind: 'day' | 'meta' | 'plans', key, baseRevision, changes }`입니다. 필드 값은 웹의 `isField`(`web/src/domain/migrate.js`)로 검사합니다. 충돌이면 `conflicts: { 필드: 서버 값 }`과 현재 `revision`을 돌려줍니다. 아래 2절의 자료별 경로는 정규화한 테이블을 만들 때 구현합니다.
 
 ## 1. 공통 규칙
 

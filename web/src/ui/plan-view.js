@@ -117,7 +117,7 @@ function recommendForm() {
   const r = S.reco
   const result = !r ? '' : r.status === 'incomplete' ? `<div class="card warn"><p>추천하려면 ${r.missing.map(esc).join(', ')}이(가) 필요해요.${r.missing.includes('목표') ? ' 목표는 내 정보에서 정해요.' : ''}</p></div>`
     : r.status === 'blocked' ? `<div class="card warn"><p>${BLOCKED[r.reason] || '자동 추천을 할 수 없어요.'}</p><p class=sub>직접 만들기로 계획을 세우고 기록할 수 있어요.</p></div>` : ''
-  return `<h1>계획 추천받기</h1><p class=sub>입력한 조건은 이 기기에만 저장돼요. 추천은 초안으로 열리고, 고친 뒤 확정해야 적용돼요.</p>
+  return `<h1>계획 추천받기</h1><p class=sub>입력한 조건은 기기에 저장되고, 동기화를 켜면 서버에도 보관돼요. 추천은 초안으로 열리고, 고친 뒤 확정해야 적용돼요.</p>
 <h2>운동 환경</h2><div class=card><div class=grid>${select('level', '운동 경험', { 1: '처음이거나 6개월 미만', 2: '6개월 이상 꾸준히' })}${select('place', '장소', PLACES)}${input('minutes', `하루 운동 시간(분, ${MIN_MINUTES} 이상)`, 'number', 'min="0"')}${input('cardioMin', '지금 편하게 할 수 있는 유산소(분)', 'number', 'min="0"')}${input('weeks', `기간(1~${MAX_WEEKS}주)`, 'number', `min="1" max="${MAX_WEEKS}"`)}${input('start', '시작일', 'date', `min="${S.today}"`)}</div>
 <p><b>운동 가능한 요일</b></p><div class="row wrap">${WEEKDAYS.map((w, d) => check('d' + d, w)).join('')}</div>
 <p><b>가진 기구</b> <small>헬스장은 모두 있다고 봐요</small></p><div class="row wrap">${Object.entries(GEAR).filter(([g]) => g !== 'machine' && g !== 'cable').map(([g, t]) => check('g_' + g, t)).join('')}</div>

@@ -1,10 +1,10 @@
 // 앱 파일을 기기에 보관해 오프라인에서도 열리게 합니다.
 // 온라인이면 항상 새 파일을 먼저 받고, 실패할 때만 보관본을 씁니다.
-const CACHE = 'haru-v5'
+const CACHE = 'haru-v6'
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'src/styles.css', 'src/config.js', 'src/main.js', 'src/state.js',
   'src/data/plan-2027.js', 'src/domain/dates.js', 'src/domain/records.js', 'src/domain/migrate.js', 'src/storage/store.js',
   'src/domain/nutrition.js', 'src/domain/screening.js', 'src/domain/profile.js', 'src/domain/exercises.js', 'src/domain/plan.js', 'src/domain/log.js', 'src/domain/stats.js', 'src/domain/progress.js', 'src/domain/recommend.js',
-  'src/ui/html.js', 'src/ui/views.js', 'src/ui/profile-view.js', 'src/ui/plan-view.js', 'src/ui/workout-view.js', 'src/ui/food-view.js', 'src/ui/stats-view.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png']
+  'src/ui/html.js', 'src/ui/views.js', 'src/ui/profile-view.js', 'src/ui/plan-view.js', 'src/ui/workout-view.js', 'src/ui/food-view.js', 'src/ui/stats-view.js', 'src/ui/sync-view.js', 'src/services/sync.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png']
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()))
@@ -18,7 +18,8 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return
+  // 서버 API 응답(개인 기록)은 기기 캐시에 두지 않습니다.
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/api/')) return
   e.respondWith(fetch(e.request).then(res => {
     if (res.ok) {
       const copy = res.clone()
