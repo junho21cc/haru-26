@@ -9,7 +9,11 @@ import * as PL from './ui/plan-view.js'
 import { recommend } from './domain/recommend.js'
 import { planVersion, checkDraft } from './domain/plan.js'
 import { evaluate } from './domain/profile.js'
-import { num } from './domain/records.js'
+import { num, lastSets } from './domain/records.js'
+import { exByDate } from './state.js'
+import * as WV from './ui/workout-view.js'
+import * as FV from './ui/food-view.js'
+import { MEALS, MAX_SETS, portion, copyMeals, mealState } from './domain/log.js'
 
 const $ = s => document.querySelector(s)
 let store, toastTimer
@@ -120,7 +124,8 @@ async function migrate() {
 // ---------- 입력 ----------
 
 const invalid = (el, k) => el.type == 'number' && (+el.value < 0 || k == 'sleep' && +el.value > 24 ||
-  k == 'fatigue' && el.value && (!Number.isInteger(+el.value) || +el.value > 5 || +el.value < 1) || k == 'fat' && +el.value > 100)
+  ['fatigue', 'mood'].includes(k) && el.value && (!Number.isInteger(+el.value) || +el.value > 5 || +el.value < 1) ||
+  k == 'intensity' && el.value && (!Number.isInteger(+el.value) || +el.value > 10 || +el.value < 1) || k == 'fat' && +el.value > 100)
 
 document.addEventListener('input', e => {
   const el = e.target, k = el.dataset.k
@@ -135,9 +140,14 @@ document.addEventListener('input', e => {
   if (S.tab == 6 && owner != 'manual') { $('#plan').innerHTML = PV.planCard(); $('#composition').innerHTML = PV.composition() }
   // 화면 전체를 다시 그리지 않고 바뀐 숫자만 고칩니다.
   if (S.tab == 3) $('#total').innerHTML = V.totals()
-  if (S.tab == 0 && k == 'min') { const n = V.weekCount(); $('.card progress').value = n; $('#attend').textContent = n + ' / ' + V.weekTarget() + '회' }
   if (S.tab == 7 && owner == 'env' && el.type == 'checkbox') render()
-  if (S.tab == 1 && $('#count')) $('#count').textContent = V.count()
+  if (S.tab == 1) {
+    if ($('#count')) $('#count').textContent = WV.count()
+    // 세트를 완료하면 휴식 시간을 셉니다. 남은 시간은 실제 시각으로 계산해서 화면이 꺼져도 맞습니다.
+    if (/^c\d+$/.test(k) && el.checked) { S.timerEnd = Date.now() + WV.REST_SEC * 1000; tick() }
+    if (/^pain\d+$/.test(k) || /^c\d+$/.test(k) && $('#finish')) renderKeep()
+  }
+  if (S.tab == 2 && $('#intake')) $('#intake').innerHTML = FV.intakeCard()
   if (S.tab == 5) $('#report').textContent = V.report()
 })
 
@@ -167,6 +177,20 @@ document.addEventListener('click', e => {
     'draft-save': saveDraft,
     'draft-discard': () => { if (confirm('초안을 버릴까요?')) { setMeta('planDraft', null); S.reco = null; render() } },
     'item-remove': () => editDraft(d => d.pattern[+el.dataset.slot].items.splice(+el.dataset.item, 1)),
+    'onboard-hide': () => { setMeta('onboardHidden', true); render() },
+    'fill-last': () => fillLast(+el.dataset.j),
+    'set-status': () => { setDay('status', S.d.status === el.dataset.status ? '' : el.dataset.status); renderKeep() },
+    progress: () => decide(el.dataset.name, el.dataset.decision),
+    'timer-stop': () => { S.timerEnd = 0; tick() },
+    meal: () => setMeal(+el.dataset.k, el.dataset.v),
+    water: () => { const ml = +el.dataset.ml; setDay('water', ml ? String(num(S.d.water) + ml) : ''); renderKeep() },
+    'food-add': addFood,
+    'food-recent': () => pushFood(structuredClone(FV.recent()[+el.dataset.n])),
+    'food-mine': () => { const f = (S.meta.foods || [])[+$('#myfood').value], a = num($('#myamount').value); a > 0 && f ? pushFood(portion(f, a)) : toast('먹은 양을 입력하세요.') },
+    'food-remove': () => { const list = (S.d.foods || []).filter((_, n) => n !== +el.dataset.n); setDay('foods', list.length ? list : ''); renderKeep() },
+    'myfood-remove': () => { setMeta('foods', (S.meta.foods || []).filter((_, n) => n !== +el.dataset.n)); renderKeep() },
+    'copy-meals': () => copyFrom(+el.dataset.back),
+    period: () => { S.period = el.dataset.kind; render() },
   }
   actions[el.dataset.action]?.()
 })
@@ -180,11 +204,93 @@ document.addEventListener('change', e => {
     case 'health': S.health = el.checked; $('#report').textContent = V.report(); break
     case 'restore': restore(el); break
     case 'scope': S.scope = el.value; break
+    case 'period-from': S.custom = { ...S.custom, from: el.value }; render(); break
+    case 'period-to': S.custom = { ...S.custom, to: el.value }; render(); break
     case 'cal-replace': if (el.value) addEdit({ op: 'replace', date: S.pick, index: +el.dataset.index, name: el.value, scope: S.scope }); break
     case 'item-add': if (el.value) editDraft(d => d.pattern[+el.dataset.slot].items.push({ name: el.value })); break
     default: if (el.dataset.dk !== undefined && (el.type === 'checkbox' || el.tagName === 'SELECT')) setDraft(el, true)
   }
 })
+
+// ---------- 하루 기록 ----------
+
+/** 스크롤 위치를 지키며 다시 그립니다. */
+function renderKeep() {
+  const y = scrollY
+  render()
+  scrollTo(0, y)
+  tick()
+}
+
+function tick() {
+  const el = $('#timer')
+  if (!el) return
+  const left = Math.round((S.timerEnd - Date.now()) / 1000)
+  if (!S.timerEnd || left <= -30) { el.hidden = true; S.timerEnd = left <= -30 ? 0 : S.timerEnd; return }
+  el.hidden = false
+  el.innerHTML = left > 0 ? `휴식 <b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b> <button class="soft small" data-action="timer-stop">건너뛰기</button>` : '<b>다음 세트를 시작하세요</b>'
+}
+setInterval(tick, 1000)
+
+/** 같은 종목의 지난 세트 값을 빈칸에만 넣습니다. */
+function fillLast(j) {
+  const p = lastSets({ dates, byDate: exByDate, days: S.days, index: S.i, name: S.ex[j][1], maxSets: MAX_SETS })
+  if (!p) return toast('지난 기록이 없어요.')
+  p.sets.forEach(([w, r], k) => {
+    if (k >= +S.ex[j][2]) return
+    if (w && !S.d['w' + j + k]) setDay('w' + j + k, w)
+    if (r && !S.d['r' + j + k]) setDay('r' + j + k, r)
+  })
+  renderKeep()
+}
+
+/** 증량 제안에 답합니다. 답과 근거를 남기고, 같은 근거로는 다시 묻지 않습니다. */
+function decide(name, decision) {
+  const s = WV.suggestions().find(x => x.name === name)
+  if (!s) return
+  const { rule, action, from, to, basedOn, version } = s
+  setMeta('progress', { ...(S.meta.progress || {}), [name]: { at: S.today, decision, rule, action, from, to, basedOn, version } })
+  renderKeep()
+  toast(decision === 'apply' ? '적용했어요. 목표로 표시돼요.' : '지금 그대로 유지해요.')
+}
+
+function setMeal(k, v) {
+  // 같은 버튼을 다시 누르면 선택을 지웁니다. 이전 앱의 끼니 체크는 새 상태로 옮깁니다.
+  const [key, legacy] = MEALS[k]
+  setDay(key, mealState(S.d, k) === v ? '' : v)
+  if (S.d[legacy]) setDay(legacy, false)
+  renderKeep()
+}
+
+function pushFood(f) {
+  if (!f) return
+  setDay('foods', [...(Array.isArray(S.d.foods) ? S.d.foods : []), f])
+  renderKeep()
+}
+
+function addFood() {
+  const v = id => $('#' + id).value.trim(), name = v('fname').slice(0, 40), amount = num(v('famount'))
+  if (!name || !(amount > 0)) return toast('이름과 먹은 양을 입력하세요.')
+  const f = { name, amount: String(amount), unit: v('funit') }
+  for (const k of ['kcal', 'protein', 'carb', 'fat', 'sodium']) {
+    const x = v('f' + k)
+    if (x !== '' && !(num(x) >= 0 && num(x) <= 20000)) return toast('영양값을 확인해 주세요.')
+    f[k] = x === '' ? '' : num(x)
+  }
+  if ($('#fsave').checked) { const { amount: _, ...base } = f; setMeta('foods', [...(S.meta.foods || []), { ...base, per: amount }]) }
+  pushFood(f)
+}
+
+function copyFrom(back) {
+  const from = dates[S.i - back]
+  const c = from && copyMeals(S.days[from])
+  if (!c || !Object.keys(c).length) return toast('복사할 식단 기록이 없어요.')
+  if ((S.d.foods?.length || MEALS.some(([k]) => S.d[k])) && !confirm('이날 식단 기록을 덮어쓸까요?')) return
+  for (const [k] of MEALS) setDay(k, c[k] || '')
+  setDay('foods', c.foods || '')
+  renderKeep()
+  toast(`${+from.slice(5, 7)}월 ${+from.slice(8)}일 식단을 복사했어요.`)
+}
 
 // ---------- 운동 계획 ----------
 
@@ -298,7 +404,10 @@ const backupLegacy = () => download(toLegacy(S, legacyDates), 'haru26-' + S.toda
 async function restore(el) {
   let data
   try { data = parseBackup(JSON.parse(await el.files[0].text()), legacyDates) } catch { el.value = ''; return toast('올바른 백업 파일을 선택하세요.') }
-  if (!confirm('지금 기록을 백업 내용으로 교체할까요?')) { el.value = ''; return }
+  const n = Object.keys(data.days).length, plans = data.plans.length, foods = data.meta.foods?.length || 0
+  const range = n ? Object.keys(data.days).sort() : []
+  const summary = `백업 내용: 기록한 날 ${n}일${n ? ` (${range[0]} ~ ${range.at(-1)})` : ''}, 계획 버전 ${plans}개, 목표 ${data.meta.targets?.length || 0}개, 내 음식 ${foods}개`
+  if (!confirm(summary + '\n\n지금 기록(' + Object.keys(S.days).length + '일)을 이 내용으로 교체할까요?')) { el.value = ''; return }
   try {
     await store.replaceAll({ ...data, sys: { ...S.sys, restoredAt: new Date().toISOString() } })
     Object.assign(S, { days: data.days, meta: data.meta })

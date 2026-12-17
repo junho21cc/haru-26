@@ -1,15 +1,22 @@
 // 화면 HTML. 상태를 읽어 문자열만 만들고 DOM과 저장소는 건드리지 않습니다.
 // 버튼 동작은 속성으로 표시하고 main.js가 처리합니다.
 //   data-go="탭"  data-day="날짜 위치"  data-action="이름"
-import { S, P, dates, entry, mon, titles, exByDate, dayAt, rowAt, isWorkoutDay, legacyDates } from '../state.js'
-import { byName, GUIDES } from '../domain/exercises.js'
-import { num, isDone, lastSets, needsBackup, backupAge } from '../domain/records.js'
+import { S, P, dates, entry, mon, titles, dayAt, rowAt, isWorkoutDay, legacyDates } from '../state.js'
+import { GUIDES } from '../domain/exercises.js'
+import { num, needsBackup, backupAge } from '../domain/records.js'
+import { dayStatus, STATUS, intake, mealState, MEALS } from '../domain/log.js'
+import { estimate } from '../domain/plan.js'
+import { workout, guide, suggestions } from './workout-view.js'
+import { food, planNutrition } from './food-view.js'
+import { statsView } from './stats-view.js'
 import { icon, art, esc, won, range, bar, short, field, check, link } from './html.js'
 import { profile, macros } from './profile-view.js'
 import { plan } from './plan-view.js'
 import { currentTarget } from '../domain/profile.js'
 
-const done = j => isDone(entry(j), isWorkoutDay(j) ? '운동' : '휴식')
+/** 출석: 완료나 일부 완료 */
+const done = j => ['done', 'partial'].includes(status(j))
+const status = j => dayStatus(entry(j), dayAt(j), dates[j], S.today)
 const sum = (a, f) => a.reduce((n, j) => n + num(f(j)), 0)
 const lastDay = () => dates.length - 1
 const weeks = () => Math.ceil(dates.length / 7)
@@ -33,12 +40,28 @@ export const footer = () => S.tab >= 5 ? '' : '<p class="sub foot">기록은 이
 
 export const screen = () => [home, work, food, cash, stats, family, profile, plan][S.tab]()
 
+const n0 = x => Math.round(x).toLocaleString('ko-KR')
+
 export const weekCount = () => range(S.w * 7, Math.min(dates.length, S.w * 7 + 7)).filter(done).length
 
 function home() {
-  const { r, i, ex, w, meal, m, today } = S, n = weekCount()
-  return `<div class=hero>${art}<small>${today < dates[0] ? '계획 미리보기 · ' : ''}DAY ${i + 1} / ${dates.length}</small><h1>${r[3] === '휴식' ? '회복하는 날' : r[3]}</h1><div>${r[3] == '휴식' ? '편안하게 쉬어 가요' : '08:30 · ' + r[15]}</div><button class=primary data-go="1">${r[3] == '휴식' ? '회복 기록' : '운동 열기'} ${icon(5)}</button></div>${remind()}<div class=card><div class=row><b>이번 주 출석</b><b id=attend>${n} / ${weekTarget()}회</b></div>${bar(n, Math.max(1, weekTarget()))}<small>실제 운동 시간을 입력하면 출석으로 기록돼요.</small></div>
-<h2>하루 일정</h2><div class=card>${[['06:00', '기상 · 체중 측정', 9], ['06:30', meal[1], 2], ...(r[3] == '휴식' ? [] : [['08:30', r[3] + (ex.length && w >= 2 ? ' · 선택 1종 가능' : '') + ' · 오후 3:30 대체 가능', 1]]), ['12:00', meal[3], 2], ['18:00', meal[5], 2], ['22:00', '취침 준비', 9]].map(([t, v, k]) => `<div class=line><span class="box ${k == 2 ? 'b' : k == 9 ? 'c' : ''}">${icon(k)}</span><div class=grow><small>${t}</small><br><b>${v}</b></div>${k == 1 ? '<button data-go="1" aria-label="운동 보기">' + icon(7) + '</button>' : check('time' + t, '<span hidden>' + v + '</span>')}</div>`).join('')}</div><div class=row><h2>오늘의 식단</h2><button data-go="2">식단 보기 ${icon(7)}</button></div><div class="card row"><div><small>계획 열량</small><br><strong>${meal[7]}</strong> kcal</div><div><small>단백질</small><br><strong>${meal[8]}</strong> g</div><div><small>집밥 원가</small><br><b>${meal[9]}원</b></div></div>${target()}${record()}<button class="soft wide" data-go="3">${P.budget[m][0]} 예산 · ${P.budget[m][5]}원 ${icon(7)}</button>`
+  const { r, i, day, meal, m, today } = S, n = weekCount(), st = status(i), future = dates[i] > today
+  const rest = !day || day.type === 'rest'
+  const sug = suggestions()
+  const t = intake(S.d, planNutrition(meal)), goal = currentTarget(S.meta, today)
+  const workCard = rest ? '' : `<div class=card><div class=row><b>${dates[i] === today ? '오늘' : short(i)}의 운동</b><span class=tag>${STATUS[st]}</span></div><p>${esc(r[3])} · 약 ${estimate(day)}분${day.items.length ? ' · ' + day.items.length + '종목' : ''}${day.cardio ? ' · 유산소 ' + day.cardio.min + '분' : ''}</p>${sug.length ? `<button class="soft wide" data-go="1">증량 제안 ${sug.length}건 ${icon(7)}</button>` : ''}</div>`
+  const foodCard = `<div class=card><div class=row><b>식단</b><span>${future ? '' : `<strong>${n0(t.kcal)}</strong>`}${goal ? ` / ${n0(goal.kcal)}` : ''} kcal</span></div><div class="row wrap">${MEALS.map(([, , label], k) => { const s = mealState(S.d, k); return `<span class=tag>${label} ${s === 'plan' ? '✓' : s === 'changed' ? '바꿈' : s === 'skip' ? '안 먹음' : '—'}</span>` }).join('')}<button class="soft small" data-go="2">기록 ${icon(7)}</button></div>${S.d.foodDone ? '<small>이날 식단 기록을 마쳤어요.</small>' : ''}</div>`
+  return `<div class=hero>${art}<small>${today < dates[0] ? '계획 미리보기 · ' : ''}DAY ${i + 1} / ${dates.length}</small><h1>${rest ? '회복하는 날' : esc(r[3])}</h1><div>${rest ? '편안하게 쉬어 가요' : esc(r[15])}</div><button class=primary data-go="1">${rest ? '회복 기록' : future ? '계획 보기' : st === 'done' || st === 'partial' ? '기록 이어서' : '운동 시작'} ${icon(5)}</button></div>${onboard()}${remind()}${workCard}<div class=card><div class=row><b>이번 주 출석</b><b id=attend>${n} / ${weekTarget()}회</b></div>${bar(n, Math.max(1, weekTarget()))}<small>운동 화면에서 완료나 일부 완료로 마치면 출석이에요.</small></div>
+${foodCard}${target()}${future ? '' : record()}<button class="soft wide" data-go="3">${P.budget[m][0]} 예산 · ${P.budget[m][5]}원 ${icon(7)}</button>`
+}
+
+/** 처음 쓰는 사람에게 순서를 안내합니다. 다 마치거나 숨기면 보이지 않습니다. */
+function onboard() {
+  if (S.meta.onboardHidden) return ''
+  const p = S.meta.profile || {}
+  const steps = [['내 정보 입력', !!(p.birth && p.sex && p.cm && p.kg), 6], ['목표 확정', !!S.meta.targets?.length, 6], ['운동 계획 고르기', S.plans.length > 0, 7]]
+  if (steps.every(x => x[1])) return ''
+  return `<div class=card><div class=row><b>시작하기</b><button class="soft small" data-action="onboard-hide">숨기기</button></div>${steps.map(([t, ok, tab], k) => `<button class="line row wide" data-go="${tab}"><span>${ok ? '✓' : k + 1 + '.'} ${t}</span>${icon(7)}</button>`).join('')}<small>계획을 고르지 않으면 2027년 26주 계획으로 시작해요. 추천 없이 직접 만들어도 돼요.</small></div>`
 }
 
 function target() {
@@ -54,11 +77,8 @@ function remind() {
 }
 
 function record() {
-  return `<h2>오늘의 기록</h2><div class=card><div class=grid>${[['min', '총 운동(분)'], ['cardio', '유산소(분)'], ['kg', '아침 체중(kg)'], ['sleep', '수면(시간)'], ['fatigue', '피로도(1~5)'], ['pain', '통증 부위·정도', 'text'], ['waist', '허리둘레(cm)'], ['fat', '체지방률(%)']].map(x => field(...x)).join('')}</div><small>결석은 운동 시간에 0을 입력하세요. 빈칸은 미기록이에요.</small><button class="primary wide" data-go="4">이번 주 기록 확인 ${icon(5)}</button></div>${sync()}`
+  return `<h2>몸과 생활</h2><div class=card><div class=grid>${field('kg', '아침 체중(kg)')}${field('sleep', '수면(시간)')}${field('mood', '컨디션(1~5)')}<div class=field>물 <b id=water>${n0(num(S.d.water))}</b>mL<br><button class="soft small" data-action="water" data-ml="200">+200mL</button></div></div><details><summary>더 기록하기</summary><div class=grid>${[['fat', '체지방률(%)'], ['muscle', '골격근량(kg)'], ['waist', '허리둘레(cm)'], ['fatigue', '피로도(1~5)'], ['pain', '통증 부위·정도', 'text'], ['dayNote', '하루 메모', 'text']].map(x => field(...x)).join('')}</div><small>빈칸은 미기록이에요. 체지방률과 골격근량은 같은 기기로 재야 비교할 수 있어요.</small></details><button class="primary wide" data-go="4">나의 변화 보기 ${icon(5)}</button></div>${sync()}`
 }
-
-const guideLabels = ['', '시작 자세', '동작', '주의할 점', '', '기구와 세팅', '대체 운동', '대체 자세', '준비 연습', '마무리 · 좌우 10~30초']
-const guide = g => '<div class=guide>' + [5, 1, 2, 3, 6, 7, 8, 9].map(k => '<b>' + guideLabels[k] + '</b>' + g[k]).join('') + '</div>'
 
 export const optionIndex = () => S.d.extra === undefined ? [0, 1, 2][[0, 2, 4].indexOf(S.i % 7)] : Number(S.d.extra)
 
@@ -77,22 +97,9 @@ export function optionBody() {
   return `<p><b>${n == 1 ? '1세트' : '1~2세트'} · ${g[10]}</b></p><p class=sub>${g[8]} · 맨몸이면 kg은 비워 두세요.</p>${range(0, n).map(j => '<div class=grid>' + field('extraKg' + k + j, (j + 1) + '세트 kg') + field('extraRep' + k + j, '반복 횟수') + '</div>').join('')}${check('extraDone' + k, '선택 운동 완료')}<details><summary>자세 · 대체 동작</summary>${guide(g)}</details><button class="soft wide" data-action="copy-extra">선택 기록 복사</button>${link(27100107, 'F' + (5 + (w - 2) * 3 + [0, 2, 4].indexOf(i % 7)), '선택 운동 시트에 붙여넣기')}`
 }
 
-export const count = () => S.ex.filter((e, j) => S.d['set' + j]).length + ' / ' + S.ex.length + '종목'
-
-function prev(name) {
-  const p = lastSets({ dates, byDate: exByDate, days: S.days, index: S.i, name })
-  if (!p) return '<p class=sub>지난 기록 없음 · 가벼운 무게로 시작하세요</p>'
-  return '<p class="sub prev">지난 기록 · ' + short(p.index) + ' · ' + p.sets.map(([a, b]) => (a ? esc(a) + 'kg' : '맨몸') + ' × ' + (b ? esc(b) + '회' : '—')).join(', ') + '</p>'
-}
-
 function work() {
-  const { r, ex } = S
-  return `<div class=row><h1>${r[3]}</h1><span class=tag>${r[15]}</span></div><p>${r[13]} · ${r[10]}</p>${r[3] == '휴식' ? '' : '<div class=card>' + check('warm', '준비운동 · ' + r[4]) + '</div>'}${ex.length ? '<div class=row><h2>근력 운동</h2><b id=count>' + count() + '</b></div>' : ''}${ex.map(([, n, s, reps], j) => `<div class=card>${check('set' + j, '<b>' + (j + 1) + '. ' + n + '</b>')}<p>${s}세트 · ${reps}</p>${prev(n)}${range(0, +s).map(k => '<div class=grid>' + field('w' + j + k, (k + 1) + '세트 kg') + field('r' + j + k, '반복 횟수') + '</div>').join('')}${byName(n) ? '<details><summary>자세 · 대체 동작</summary>' + guide(byName(n).guide) + '</details>' : ''}</div>`).join('')}${extra()}${+r[8] ? '<h2>유산소 · ' + r[8] + '분</h2><p>' + r[7] + '</p>' + P.guide.slice(10, 12).map(g => '<details><summary>' + g[0] + '</summary>' + guide(g) + '</details>').join('') : ''}<div class=card>${check('cool', r[9])}<p class=sub>${r[12]}</p></div><button class="soft wide" data-go="7">${icon(8)}달력에서 계획 바꾸기</button><details><summary>전체 운동 사전 · ${GUIDES.length}종</summary>${GUIDES.map(g => '<details><summary>' + g[0] + '</summary>' + guide(g) + '</details>').join('')}</details>${record()}`
-}
-
-function food() {
-  const { meal, r, i } = S
-  return `<h1>하루 식단</h1><div class=card><div class=row><strong>${meal[7]} kcal</strong><b>단백질 ${meal[8]}g</b></div><p>집밥 원가 ${meal[9]}원</p><small>열량·단백질은 프로틴 2스쿱 포함 추정치예요. 집밥 원가에는 프로틴이 빠져 있어요.</small></div>${['06:30', '12:00', '18:00'].map((t, j) => `<div class=card><div class=row><span class=tag>${['아침', '점심', '저녁'][j]} · ${t}</span><small>${meal[2 + j * 2]}원</small></div>${check('time' + t, '<b>' + meal[1 + j * 2] + '</b>')}<p>${j ? '곰곰 즉석백미밥 210g 1개 · 채소와 김치' : '우유 약 286mL · 견과 20g · 과일 약 143g(구매량 기준)'}</p></div>`).join('')}<div class=card><h3>프로틴</h3>${check('s1', '첫 번째 스쿱') + check('s2', '두 번째 스쿱')}<small>예산은 하루 2스쿱 기준 · 실제 섭취량은 제품 라벨과 식사에 맞춰 조절하세요.</small></div><p class=muted>${r[11]}</p><button class="soft wide" data-go="3">이번 주 장보기 ${icon(5)}</button>${link(27100102, 'A' + (4 + i % 7), '식단 원본')}`
+  const dict = `<details><summary>전체 운동 사전 · ${GUIDES.length}종</summary>${GUIDES.map(g => '<details><summary>' + g[0] + '</summary>' + guide(g) + '</details>').join('')}</details>`
+  return workout(extra(), dict + sync())
 }
 
 const cats = ['장보기', '프로틴', '헬스장', '주거·공과금·통신', '기타']
@@ -111,19 +118,9 @@ function cash() {
   return `<h1>생활비</h1><div id=total>${totals()}</div><h2>${short(i)} 결제 기록</h2><div class=card><div class=grid>${cats.map((c, k) => field('cost' + k, c + '(원)')).join('')}${field('support', '받은 지원금(원)')}${field('used', '지원금 중 사용(원)')}${field('memo', '사용처 메모', 'text')}</div><small>항목별 당일 합계를 입력하세요. 지원금 사용액은 지출 합계에 다시 더해지지 않아요.</small></div>${shop}${sync()}`
 }
 
-const series = k => range(0, S.i + 1).filter(j => num(entry(j)[k]) > 0)
-
-function chart(k, u) {
-  const a = series(k)
-  if (!a.length) return '<p class=sub>아직 측정 기록이 없어요.</p>'
-  const vs = a.map(j => +entry(j)[k]), lo = Math.min(...vs), hi = Math.max(...vs)
-  const pts = a.map((j, h) => [8 + (j - a[0]) * 304 / Math.max(1, a.at(-1) - a[0]), hi == lo ? 43 : 72 - (vs[h] - lo) * 60 / (hi - lo)])
-  return '<p>' + short(a[0]) + ' · ' + vs[0] + u + (a.length > 1 ? ' → ' + short(a.at(-1)) + ' · ' + vs.at(-1) + u : '') + '</p><svg class=chart viewBox="0 0 320 84"><path d="M0 12H320M0 42H320M0 72H320" stroke="#e3e9df"/><polyline points="' + pts.join(' ') + '" fill="none" stroke="#21755a" stroke-width="3"/>' + pts.map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r="3" fill="#155641"/>').join('') + '</svg>'
-}
-
 function stats() {
-  const days = range(S.w * 7, Math.min(dates.length, S.w * 7 + 7)), n = days.filter(done).length, t = weekTarget(), weights = days.filter(j => num(entry(j).kg) > 0)
-  return `<h1>나의 변화</h1><div class=card><div class=row><b>이번 주 출석 ${n}/${t}</b><b>${t ? Math.round(n / t * 100) : 0}%</b></div>${bar(n, Math.max(1, t))}<p>운동 ${sum(days, j => entry(j).min)}분 · 평균 체중 ${weights.length ? (sum(weights, j => entry(j).kg) / weights.length).toFixed(1) + 'kg' : '미기록'}</p><small>누적 출석 ${range(0, dates.length).filter(done).length}회 / 계획 ${range(0, dates.length).filter(isWorkoutDay).length}회</small></div><p class=muted>첫 측정값과 최근 기록을 비교하세요.<br>그래프에는 선택일까지 직접 입력한 측정값만 표시돼요.</p>${[['kg', '체중', 'kg'], ['waist', '허리둘레', 'cm'], ['fat', '체지방률', '%']].map(([k, nm, u]) => '<div class=card><b>' + nm + '</b>' + chart(k, u) + '</div>').join('')}<h2>이번 주 일지</h2><div class=card>${days.map(j => '<button class="row line wide" data-go="1" data-day="' + j + '">' + short(j) + ' · ' + rowAt(j)[3] + '<b>' + (entry(j).min ? esc(entry(j).min) + '분' : '—') + '</b></button>').join('')}</div>${sync()}<details><summary>데이터 백업과 복원</summary><p>다른 기기로 옮기거나 브라우저 데이터를 지우기 전에 백업하세요. 건강·지출 정보가 포함돼요.</p><button class="primary wide" data-action="backup">백업 파일 받기</button><label>백업 복원<input type=file accept=".json" data-action="restore"></label><p class=sub>이전 버전 백업(haru26-v1)도 복원할 수 있어요. 이전 버전 앱으로 돌아가야 하면 아래 파일을 받아 그 앱에서 복원하세요.</p><button class="soft wide" data-action="backup-legacy">이전 형식으로 받기</button></details>`
+  const days = range(S.w * 7, Math.min(dates.length, S.w * 7 + 7))
+  return statsView(`<h2>${S.w + 1}주차 일지</h2><div class=card>${days.map(j => '<button class="row line wide" data-go="1" data-day="' + j + '">' + short(j) + ' · ' + esc(rowAt(j)[3]) + '<b>' + STATUS[status(j)] + (entry(j).min ? ' · ' + esc(entry(j).min) + '분' : '') + '</b></button>').join('')}</div>${sync()}<details><summary>데이터 백업과 복원</summary><p>다른 기기로 옮기거나 브라우저 데이터를 지우기 전에 백업하세요. 건강·지출 정보가 포함돼요.</p><button class="primary wide" data-action="backup">백업 파일 받기</button><label>백업 복원<input type=file accept=".json" data-action="restore"></label><p class=sub>복원하기 전에 백업에 든 기록 수를 보여 줘요. 이전 버전 백업(haru26-v1)도 복원할 수 있어요. 이전 버전 앱으로 돌아가야 하면 아래 파일을 받아 그 앱에서 복원하세요.</p><button class="soft wide" data-action="backup-legacy">이전 형식으로 받기</button></details>`)
 }
 
 export function report() {

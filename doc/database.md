@@ -492,6 +492,27 @@ erDiagram
 - 기존 계획에서 그대로인 날은 원래 안내문을 보여 주고, 옮기거나 바꾼 날은 기본 안내문을 씁니다.
 - `kv.meta.env`에 운동 환경(경험, 요일, 시간, 장소, 기구, 불편한 부위, 제외 운동), `kv.meta.planDraft`에 확정하지 않은 초안을 둡니다.
 
+### 4단계에서 추가한 기록 값 `구현됨`
+
+모두 하루 기록(`days`)이나 `kv.meta`에 더한 값이라 스키마 버전은 그대로 2입니다. 이전 앱의 값(`min`, `set{종목}`, `time06:30` 등)은 그대로 읽습니다.
+
+| 위치 | 키 | 내용 |
+| --- | --- | --- |
+| 하루 | `c{종목}{세트}` | 세트 완료. `w`·`r`(중량·반복)과 같은 번호 |
+| 하루 | `pain{종목}` | 그 종목에서 통증 |
+| 하루 | `status` | `done`·`partial`·`skip`. 없으면 운동 시간·세트 기록으로 판단(0분은 하지 않음) |
+| 하루 | `intensity`, `cardioKm`, `note` | 힘든 정도(1~10), 유산소 거리, 운동 메모 |
+| 하루 | `meal0`~`meal2` | 아침·점심·저녁 `plan`·`changed`·`skip`. 이전 끼니 체크는 `plan`으로 읽음 |
+| 하루 | `foods` | 먹은 음식 목록 `[{ name, amount, unit, kcal, protein, carb, fat, sodium }]`. 모르는 값은 `''`. 하루 기록에서 유일한 목록 값 |
+| 하루 | `water`, `foodDone` | 물·음료 mL, 식단 기록 마침 |
+| 하루 | `muscle`, `mood`, `dayNote` | 골격근량, 컨디션(1~5), 하루 메모 |
+| meta | `foods` | 내 음식 `[{ name, per, unit, kcal, ... }]`. `per` 기준량당 값 |
+| meta | `progress` | 종목별 마지막 증량 제안 답 `{ at, decision: apply·keep, rule, action, from, to, basedOn, version }` |
+| meta | `onboardHidden` | 시작하기 안내 숨김 |
+
+- 섭취량은 음식을 넣을 때 값을 복사해 둡니다. 내 음식을 고치거나 지워도 지난 기록은 바뀌지 않습니다.
+- 계획대로 먹은 끼니는 계획 식단의 하루 추정치 ÷ 3으로 셉니다. 기존 식단이 하루 합계만 갖고 있어서입니다(nutrition.md 7절).
+
 ### 절차 (테이블 분리 때)
 
 1. 원본을 읽어 JSON 백업을 만들고 해시를 계산합니다.
