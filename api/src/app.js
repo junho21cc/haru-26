@@ -1,30 +1,23 @@
 // /api/v1 요청 처리. Workers와 테스트가 같은 함수를 씁니다. (api.md 1절)
 // - 사용자 ID는 세션에서만 얻습니다.
 // - 바꾸는 요청은 Origin이 이 앱 주소일 때만 받습니다(쿠키는 SameSite=Lax).
-// - 개인 응답은 Cache-Control: private, no-store. 로그에는 본문·쿠키·이메일을 남기지 않습니다.
-import { startLogin, finishLogin, createSession, readSession, endSession, setCookie, SESSION_COOKIE, OAUTH_COOKIE, SESSION_DAYS, RECENT_MS } from './auth.js'
+// - 개인 응답은 Cache-Control: private, no-store. 로그에는 본문·쿠키·아이디·비밀번호를 남기지 않습니다.
+import { signup, login, checkPassword, changePassword, passwordProblem, createSession, readSession, endSession, setCookie, SESSION_COOKIE, SESSION_DAYS } from './auth.js'
 import { push, changes, MAX_OPS } from './sync.js'
 
 export const CONSENT_VERSION = '2026-12-17'
 const MAX_BODY = 256 * 1024
+const SIGNUP_CODE_MIN = 12
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', ...headers },
 })
 const fail = (status, code, message) => json({ error: { code, message } }, status)
-const redirect = (to, cookie) => new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'no-store', ...(cookie ? { 'Set-Cookie': cookie } : {}) } })
 
-/** 환경 변수 → 설정. 빠진 값이 있으면 로그인을 막습니다. */
+/** 환경 변수 → 설정. 초대 코드가 없거나 짧으면 가입을 막습니다(로그인은 됨). */
 export function configFrom(env) {
-  return {
-    origin: String(env.APP_ORIGIN || '').replace(/\/$/, ''),
-    googleClientId: env.GOOGLE_CLIENT_ID || '',
-    googleClientSecret: env.GOOGLE_CLIENT_SECRET || '',
-    authSecret: env.AUTH_SECRET || '',
-    allowedEmails: String(env.ALLOWED_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
-  }
+  return { origin: String(env.APP_ORIGIN || '').replace(/\/$/, ''), signupCode: String(env.SIGNUP_CODE || '') }
 }
-const ready = c => c.origin && c.googleClientId && c.googleClientSecret && c.authSecret.length >= 32 && c.allowedEmails.length
 
 async function body(req) {
   const text = await req.text()
@@ -36,32 +29,46 @@ async function consents(db, userId) {
   const rows = await db.tx(userId, q => q('SELECT kind, version, granted_at FROM consents WHERE user_id = $1 AND revoked_at IS NULL', [userId]))
   return Object.fromEntries(rows.map(r => [r.kind, { version: r.version, at: new Date(r.granted_at).toISOString() }]))
 }
+const grant = (db, userId, kind) => db.tx(userId, q => q(`INSERT INTO consents (user_id, kind, version) VALUES ($1, $2, $3)
+  ON CONFLICT (user_id, kind) DO UPDATE SET version = EXCLUDED.version, granted_at = now(), revoked_at = NULL`, [userId, kind, CONSENT_VERSION]))
 /** 건강정보 서버 저장과 국외(싱가포르) 보관 동의가 모두 있어야 동기화합니다. (security.md 7절) */
 const canSync = c => c.health?.version === CONSENT_VERSION && c.overseas?.version === CONSENT_VERSION
 
-export function createApp({ db, config, fetchImpl = fetch, now = () => Date.now() }) {
+const SIGNUP_ERRORS = {
+  limit: [429, 'TOO_MANY', '시도가 너무 많아요. 잠시 뒤 다시 해 주세요.'],
+  code: [403, 'SIGNUP_CODE', '초대 코드가 맞지 않아요.'],
+  username: [400, 'USERNAME_INVALID', '아이디는 영문 소문자·숫자·밑줄로 4~20자예요.'],
+  taken: [409, 'USERNAME_TAKEN', '이미 쓰는 아이디예요.'],
+}
+
+export function createApp({ db, config, now = () => Date.now() }) {
+  const me = async (userId, username) => ({ id: userId, username, consents: await consents(db, userId), consentVersion: CONSENT_VERSION })
+  const signedIn = async (userId, username) => json(await me(userId, username), 200, { 'Set-Cookie': setCookie(SESSION_COOKIE, await createSession(db, userId, now()), SESSION_DAYS * 86400) })
+
   return async function handle(req) {
     const url = new URL(req.url), path = url.pathname.replace(/^\/api\/v1/, ''), method = req.method
+    const ip = req.headers.get('CF-Connecting-IP') || 'local'
     try {
       if (method !== 'GET' && method !== 'HEAD' && req.headers.get('Origin') !== config.origin) return fail(403, 'ORIGIN', '허용하지 않은 요청이에요.')
 
-      if (path === '/health') return json({ ok: true })
+      if (path === '/health') return json({ ok: true, signup: config.signupCode.length >= SIGNUP_CODE_MIN })
 
-      if (path === '/auth/google/start' && method === 'GET') {
-        if (!ready(config)) return fail(503, 'NOT_CONFIGURED', '로그인 설정이 아직 없어요.')
-        const { url: to, cookie } = await startLogin(config)
-        return redirect(to, cookie)
+      if (path === '/auth/signup' && method === 'POST') {
+        if (config.signupCode.length < SIGNUP_CODE_MIN) return fail(503, 'NOT_CONFIGURED', '가입 설정이 아직 없어요.')
+        const b = (await body(req)).value || {}
+        if (b.consents?.health !== true || b.consents?.overseas !== true) return fail(400, 'CONSENT_REQUIRED', '두 항목에 모두 동의해야 가입할 수 있어요.')
+        const r = await signup(db, b, config.signupCode, ip)
+        if (r.error === 'password') return fail(400, 'PASSWORD_INVALID', r.message)
+        if (r.error) return fail(...SIGNUP_ERRORS[r.error])
+        await grant(db, r.userId, 'health')
+        await grant(db, r.userId, 'overseas')
+        return signedIn(r.userId, r.username)
       }
-      if (path === '/auth/google/callback' && method === 'GET') {
-        if (!ready(config)) return fail(503, 'NOT_CONFIGURED', '로그인 설정이 아직 없어요.')
-        const r = await finishLogin(config, req, fetchImpl, now())
-        const clear = setCookie(OAUTH_COOKIE, '', 0)
-        if (r.error) return redirect('/?login=' + r.error + '#sync', clear)
-        const token = await createSession(db, r, now())
-        const res = redirect('/?login=ok#sync')
-        res.headers.append('Set-Cookie', clear)
-        res.headers.append('Set-Cookie', setCookie(SESSION_COOKIE, token, SESSION_DAYS * 86400))
-        return res
+      if (path === '/auth/login' && method === 'POST') {
+        const r = await login(db, (await body(req)).value || {}, ip)
+        if (r.error === 'limit') return fail(...SIGNUP_ERRORS.limit)
+        if (r.error) return fail(401, 'LOGIN_FAILED', '아이디나 비밀번호가 맞지 않아요.')
+        return signedIn(r.userId, r.username)
       }
 
       const session = await readSession(db, req)
@@ -72,17 +79,21 @@ export function createApp({ db, config, fetchImpl = fetch, now = () => Date.now(
         await endSession(db, session.hash)
         return json({ ok: true }, 200, { 'Set-Cookie': setCookie(SESSION_COOKIE, '', 0) })
       }
-      if (path === '/me' && method === 'GET') {
-        return json({ email: session.email, consents: await consents(db, userId), consentVersion: CONSENT_VERSION, recentLogin: now() - session.createdAt < RECENT_MS })
+      if (path === '/auth/password' && method === 'PUT') {
+        const b = (await body(req)).value || {}
+        if (!await checkPassword(db, { userId }, b.current)) return fail(403, 'PASSWORD_WRONG', '지금 비밀번호가 맞지 않아요.')
+        const problem = passwordProblem(b.next, session.username)
+        if (problem) return fail(400, 'PASSWORD_INVALID', problem)
+        await changePassword(db, userId, b.next, session.hash)
+        return json({ ok: true })
       }
+      if (path === '/me' && method === 'GET') return json(await me(userId, session.username))
       if (path === '/consents' && method === 'PUT') {
         const b = await body(req)
         if (!b.value || !['health', 'overseas'].includes(b.value.kind) || typeof b.value.granted !== 'boolean') return fail(400, 'VALIDATION_FAILED', '입력값을 확인해 주세요.')
         const { kind, granted } = b.value
-        await db.tx(userId, q => granted
-          ? q(`INSERT INTO consents (user_id, kind, version) VALUES ($1, $2, $3)
-              ON CONFLICT (user_id, kind) DO UPDATE SET version = EXCLUDED.version, granted_at = now(), revoked_at = NULL`, [userId, kind, CONSENT_VERSION])
-          : q('UPDATE consents SET revoked_at = now() WHERE user_id = $1 AND kind = $2', [userId, kind]))
+        if (granted) await grant(db, userId, kind)
+        else await db.tx(userId, q => q('UPDATE consents SET revoked_at = now() WHERE user_id = $1 AND kind = $2', [userId, kind]))
         return json({ consents: await consents(db, userId) })
       }
       if (path === '/sync/push' && method === 'POST') {
@@ -100,11 +111,12 @@ export function createApp({ db, config, fetchImpl = fetch, now = () => Date.now(
       }
       if (path === '/export' && method === 'GET') {
         const records = await db.tx(userId, q => q('SELECT kind, key, fields, revision, updated_at FROM records WHERE user_id = $1 AND revision > 0 ORDER BY kind, key', [userId]))
-        return json({ format: 'haru-server', exportedAt: new Date(now()).toISOString(), email: session.email, consents: await consents(db, userId), records },
+        return json({ format: 'haru-server', exportedAt: new Date(now()).toISOString(), username: session.username, consents: await consents(db, userId), records },
           200, { 'Content-Disposition': 'attachment; filename="haru-server.json"' })
       }
       if (path === '/me' && method === 'DELETE') {
-        if (now() - session.createdAt >= RECENT_MS) return fail(403, 'RECENT_LOGIN_REQUIRED', '다시 로그인한 뒤 삭제할 수 있어요.')
+        const b = (await body(req)).value || {}
+        if (!await checkPassword(db, { userId }, b.password)) return fail(403, 'PASSWORD_WRONG', '비밀번호가 맞지 않아요.')
         await db.tx(null, q => q('DELETE FROM app_users WHERE id = $1', [userId]))
         return json({ ok: true }, 200, { 'Set-Cookie': setCookie(SESSION_COOKIE, '', 0) })
       }

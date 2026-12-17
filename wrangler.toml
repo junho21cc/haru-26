@@ -1,6 +1,6 @@
 # Cloudflare Workers 설정. 비밀 값은 이 파일에 넣지 않습니다(doc/deployment.md).
-#   wrangler secret put DATABASE_URL / AUTH_SECRET / GOOGLE_CLIENT_SECRET / ALLOWED_EMAILS
-# ALLOWED_EMAILS(쉼표로 구분한 허용 계정, 결정 D4: 본인만)는 공개 저장소에 이메일이 남지 않도록 비밀 값으로 넣습니다.
+#   wrangler secret put DATABASE_URL   Neon 연결 주소
+#   wrangler secret put SIGNUP_CODE    회원가입 초대 코드(12자 이상). 아는 사람만 가입합니다.
 name = "haru"
 main = "api/src/worker.js"
 compatibility_date = "2026-12-01"
@@ -12,6 +12,5 @@ run_worker_first = ["/api/*"]
 not_found_handling = "single-page-application"
 
 [vars]
-# 실제 값은 배포할 때 정합니다.
+# 배포한 주소(예: https://haru.<하위도메인>.workers.dev). 바꾸는 요청의 Origin 검사에 씁니다.
 APP_ORIGIN = ""
-GOOGLE_CLIENT_ID = ""

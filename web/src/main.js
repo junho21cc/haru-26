@@ -7,6 +7,7 @@ import * as V from './ui/views.js'
 import * as PV from './ui/profile-view.js'
 import * as PL from './ui/plan-view.js'
 import * as Sync from './services/sync.js'
+import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
 import { planVersion, checkDraft } from './domain/plan.js'
 import { evaluate } from './domain/profile.js'
@@ -32,7 +33,20 @@ function setSaveState(state) {
   if (state === 'error') toast('저장하지 못했어요. 저장 공간을 확인하고 백업해 두세요.')
 }
 
+/** 서버가 있는 주소에서 로그인하지 않았으면 가입·로그인 화면만 보여 줍니다. GitHub Pages처럼 서버가 없는 주소는 지금처럼 열립니다. */
+function locked() {
+  const sv = S.server, st = S.syncState
+  if (sv.me) return false
+  if (sv.available) return true
+  return !!st.apiSeen && !st.owner && (sv.available === null || sv.offline)
+}
+
 function render() {
+  if (locked()) {
+    $('header').innerHTML = $('nav').innerHTML = $('#dates').innerHTML = ''
+    $('#app').innerHTML = AV.gate()
+    return
+  }
   select()
   $('header').innerHTML = V.header()
   $('nav').innerHTML = V.nav()
@@ -196,7 +210,9 @@ document.addEventListener('click', e => {
     'myfood-remove': () => { setMeta('foods', (S.meta.foods || []).filter((_, n) => n !== +el.dataset.n)); renderKeep() },
     'copy-meals': () => copyFrom(+el.dataset.back),
     period: () => { S.period = el.dataset.kind; render() },
-    'sync-login': () => { location.href = '/api/v1/auth/google/start' },
+    'auth-mode': () => { S.auth.mode = S.auth.mode === 'signup' ? 'login' : 'signup'; render() },
+    'auth-retry': checkServer,
+    'pw-change': changePassword,
     'sync-consent': consentAndLink,
     'sync-now': () => runSync(true),
     'sync-revoke': revoke,
@@ -206,6 +222,12 @@ document.addEventListener('click', e => {
     'conflict-all': () => pickConflicts([...S.syncState.conflicts], el.dataset.pick),
   }
   actions[el.dataset.action]?.()
+})
+
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'gate') return
+  e.preventDefault()
+  submitAuth()
 })
 
 document.addEventListener('change', e => {
@@ -324,14 +346,79 @@ function trackSync(kind, key, field, value) {
 
 /** 이 주소에 API가 있는지, 로그인했는지 확인합니다. GitHub Pages에서는 API가 없습니다. */
 async function checkServer() {
+  const wasLocked = locked()
   try {
     const res = await api('/api/v1/me')
     const body = res.headers.get('Content-Type')?.includes('application/json') ? await res.json() : null
     S.server.available = !!body && (res.ok || body.error?.code === 'LOGIN_REQUIRED')
+    S.server.offline = false
     S.server.me = res.ok ? body : null
-  } catch { S.server.available = false }
+  } catch { S.server.available = false; S.server.offline = true }
+  if (S.server.available && !S.syncState.apiSeen) { S.syncState.apiSeen = true; saveSync() }
+  if (S.server.me && !await adopt()) return
+  if (wasLocked || locked()) render()
   if (consented()) runSync()
   else refreshSyncView()
+}
+
+/** 동기화 상태를 비웁니다. 이 주소에 서버가 있다는 표시는 남깁니다. */
+const freshSync = (owner = null) => ({ ...Sync.emptyState(), apiSeen: true, owner })
+
+/** 이 기기의 기록이 누구 것인지 확인합니다. 다른 계정의 기록이면 지운 뒤에만 이어서 씁니다. 로그인 전 기록은 이 계정으로 옮깁니다. */
+async function adopt() {
+  const me = S.server.me, st = S.syncState
+  if (st.owner && st.owner !== me.id) {
+    if (!confirm('이 기기에는 다른 계정의 기록이 있어요. 지우고 이 계정의 기록을 받을까요? 취소하면 로그아웃해요.')) {
+      await api('/api/v1/auth/logout', { method: 'POST' }).catch(() => {})
+      S.server.me = null
+      render()
+      return false
+    }
+    await clearDevice(freshSync(me.id))
+    return false
+  }
+  if (!st.owner) { st.owner = me.id; saveSync() }
+  return true
+}
+
+/** 이 기기의 기록을 지우고 다시 시작합니다. */
+async function clearDevice(sync) {
+  await store.replaceAll({ days: {}, meta: {}, plans: [], sys: { ...S.sys, clearedAt: new Date().toISOString() } })
+  await store.putSync(sync)
+  location.reload()
+}
+
+const AUTH_TEXT = { TOO_MANY: '시도가 너무 많아요. 15분 뒤 다시 해 주세요.' }
+async function submitAuth() {
+  const up = S.auth.mode === 'signup', val = s => $(s)?.value ?? ''
+  const say = t => { $('#auth-error').textContent = t }
+  const username = val('#auth-id').trim().toLowerCase(), password = val('#auth-pw')
+  if (!/^[a-z0-9_]{4,20}$/.test(username)) return say('아이디는 영문 소문자·숫자·밑줄로 4~20자예요.')
+  if (!password) return say('비밀번호를 입력하세요.')
+  const body = { username, password }
+  if (up) {
+    if (password.length < 10) return say('비밀번호는 10자 이상이어야 해요.')
+    if (password !== val('#auth-pw2')) return say('비밀번호 확인이 달라요.')
+    if (!val('#auth-code').trim()) return say('초대 코드를 입력하세요.')
+    if (!$('#consent-health').checked || !$('#consent-overseas').checked) return say('두 항목에 모두 동의해야 가입할 수 있어요.')
+    Object.assign(body, { code: val('#auth-code').trim(), consents: { health: true, overseas: true } })
+  }
+  const btn = $('#gate [type=submit]')
+  btn.disabled = true
+  try {
+    const res = await api('/api/v1/auth/' + (up ? 'signup' : 'login'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) return say(AUTH_TEXT[data?.error?.code] || data?.error?.message || '잠시 뒤 다시 시도해 주세요.')
+    S.server.me = data
+    S.server.available = true
+    S.auth.mode = 'login'
+    if (!await adopt()) return
+    render()
+    scrollTo(0, 0)
+    toast(up ? '가입했어요. 기기 기록을 서버와 맞출게요.' : '로그인했어요.')
+    runSync()
+  } catch { say('서버에 연결하지 못했어요. 인터넷 연결을 확인하세요.') }
+  finally { if (btn.isConnected) btn.disabled = false }
 }
 
 function refreshSyncView() {
@@ -376,7 +463,7 @@ async function runSync(manual = false) {
     S.server.lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
     if (first) toast('기기 기록을 서버와 맞췄어요.')
     else if (manual) toast('동기화했어요.')
-  } else if (r.status === 'login') { S.server.me = null; toast('다시 로그인해야 동기화할 수 있어요. 기록은 기기에 남아 있어요.') }
+  } else if (r.status === 'login') { S.server.me = null; render(); toast('다시 로그인해 주세요. 기록은 기기에 남아 있어요.'); return }
   else if (r.status === 'offline' || r.status === 'error') { syncTimer = setTimeout(runSync, retryMs); retryMs = Math.min(retryMs * 2, 300000) }
   if (r.conflicts) toast(`두 기기에서 다르게 바뀐 값이 ${r.conflicts}개 있어요. 내 정보에서 골라 주세요.`)
   // 입력 중이면 다시 그리지 않습니다. 받은 값은 다음에 그릴 때 보여요.
@@ -399,37 +486,45 @@ async function revoke() {
   const res = await api('/api/v1/consents', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'health', granted: false }) })
   if (!res.ok) return toast('철회하지 못했어요. 잠시 뒤 다시 시도해 주세요.')
   S.server.me.consents = (await res.json()).consents
-  S.syncState = Sync.emptyState()
+  S.syncState = freshSync(S.server.me.id)
   saveSync()
   renderKeep()
   toast('동의를 철회했어요. 이제 서버로 보내지 않아요.')
 }
 
-/** 공유 기기라면 기기 기록도 지울 수 있게 묻습니다. 보내지 못한 기록이 있으면 먼저 알립니다. (security.md 5절) */
+/** 공유 기기라면 기기 기록도 지울 수 있게 묻습니다. 지우지 않으면 보내지 못한 기록은 다시 로그인할 때 보냅니다. (security.md 5절) */
 async function logout() {
-  const waiting = S.syncState.outbox.length
-  if (waiting && !confirm(`아직 서버로 보내지 못한 기록 ${waiting}건이 있어요. 그래도 로그아웃할까요?`)) return
+  const waiting = S.syncState.outbox.reduce((n, o) => n + Object.keys(o.changes).length, 0)
+  const clear = confirm('이 기기의 기록도 지울까요? 다른 사람과 함께 쓰는 기기라면 지우세요. 취소하면 기록을 남기고 로그아웃해요.' + (waiting ? `\n아직 서버로 보내지 못한 기록 ${waiting}개도 함께 지워져요.` : ''))
   await api('/api/v1/auth/logout', { method: 'POST' }).catch(() => {})
   S.server.me = null
-  S.syncState = Sync.emptyState()
-  saveSync()
-  if (confirm('이 기기의 기록도 지울까요? 다른 사람과 함께 쓰는 기기라면 지우세요. 지우지 않으면 그대로 남아요.')) {
-    await store.replaceAll({ days: {}, meta: {}, plans: [], sys: { ...S.sys, clearedAt: new Date().toISOString() } })
-    return location.reload()
-  }
-  renderKeep()
+  if (clear) return clearDevice(freshSync())
+  render()
   toast('로그아웃했어요.')
 }
 
+async function changePassword() {
+  const current = $('#pw-current').value, next = $('#pw-next').value
+  if (!current || next.length < 10) return toast('지금 비밀번호와 10자 이상인 새 비밀번호를 입력하세요.')
+  const res = await api('/api/v1/auth/password', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current, next }) })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) return toast(data?.error?.message || '바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.')
+  $('#pw-current').value = $('#pw-next').value = ''
+  toast('비밀번호를 바꿨어요. 다른 기기는 로그아웃돼요.')
+}
+
 async function deleteAccount() {
-  if (!S.server.me.recentLogin) { toast('본인 확인을 위해 다시 로그인해 주세요.'); location.href = '/api/v1/auth/google/start'; return }
-  if (!confirm('계정과 서버의 기록을 모두 지울까요? 이 기기의 기록은 남아요. 되돌릴 수 없어요.')) return
-  const res = await api('/api/v1/me', { method: 'DELETE' })
-  if (!res.ok) return toast('삭제하지 못했어요. 다시 로그인한 뒤 시도해 주세요.')
+  const password = $('#delete-pw').value
+  if (!password) return toast('본인 확인을 위해 비밀번호를 입력하세요.')
+  if (!confirm('계정과 서버의 기록을 모두 지울까요? 되돌릴 수 없어요.')) return
+  const res = await api('/api/v1/me', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) return toast(data?.error?.message || '삭제하지 못했어요. 잠시 뒤 다시 시도해 주세요.')
   S.server.me = null
-  S.syncState = Sync.emptyState()
+  if (confirm('계정을 지웠어요. 이 기기의 기록도 지울까요? 취소하면 남겨 두고, 다시 가입하면 새 계정으로 옮겨요.')) return clearDevice(freshSync())
+  S.syncState = freshSync()
   saveSync()
-  renderKeep()
+  render()
   toast('계정과 서버 기록을 지웠어요.')
 }
 
@@ -441,14 +536,9 @@ function pickConflicts(list, pick) {
   runSync()
 }
 
-/** 로그인에서 돌아왔을 때 결과를 알리고 주소를 정리합니다. */
+/** #sync로 열면 내 정보 화면의 동기화 카드로 갑니다. */
 function loginNotice() {
-  const p = new URLSearchParams(location.search), r = p.get('login')
   if (location.hash === '#sync') S.tab = 6
-  if (!r) return
-  history.replaceState(null, '', location.pathname)
-  const text = { ok: '로그인했어요.', 'not-allowed': '허용하지 않은 계정이에요.', denied: '로그인을 취소했어요.', state: '로그인을 다시 시도해 주세요.', token: '로그인을 확인하지 못했어요. 다시 시도해 주세요.' }[r]
-  if (text) setTimeout(() => toast(text), 300)
 }
 
 addEventListener('online', () => runSync())

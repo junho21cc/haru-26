@@ -111,7 +111,7 @@ A를 고르면 기존 Pages 주소는 당분간 유지하면서 백업 내려받
 | API | Cloudflare Workers + JavaScript ES 모듈 (5단계 구현: 라우터·인증을 직접 작성, 의존성은 Neon 드라이버 하나) | 서버 관리가 없고 무료 한도로 시작 가능. 웹과 같은 검증 함수를 그대로 씀 | Hono + TypeScript: 경로가 늘면 다시 검토 |
 | DB | Neon PostgreSQL, SQL 마이그레이션 | 관계·제약·RLS 사용 가능 | D1: PostgreSQL 요구와 다름 |
 | DB 연결 | `@neondatabase/serverless`의 HTTP 방식 | Neon이 Workers에서 기본으로 권장하고 여러 쿼리를 한 트랜잭션으로 묶을 수 있음 | WebSocket: 대화형 트랜잭션에만 |
-| 로그인 | Google OAuth(PKCE)를 직접 구현, 세션은 Neon에 해시로 보관 | 본인 사용(D4)에서는 계정 하나라 라이브러리 없이 충분 | Better Auth: 공개할 때 다시 검토 |
+| 로그인 | 아이디·비밀번호(초대 코드로 가입), bcrypt는 Neon의 pgcrypto로 계산, 세션은 해시로 보관 | Workers 무료 요금제의 CPU 10ms 한도 안에서 동작. 이메일 등 다른 개인정보를 받지 않음 | Google 로그인(2026-12-17까지의 구현), Better Auth: 공개할 때 다시 검토 |
 
 HTTP 방식의 범위는 [Neon 드라이버 문서](https://neon.com/docs/serverless/serverless-driver)에서 확인했습니다. 라이브러리 버전은 구현할 때 고정합니다.
 

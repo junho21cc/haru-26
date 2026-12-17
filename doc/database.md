@@ -519,7 +519,8 @@ erDiagram
 
 | 테이블 | 내용 | RLS |
 | --- | --- | --- |
-| `app_users` | Google `sub`, 이메일 | 없음(로그인 전에 찾음). API 역할은 읽기만 |
+| `app_users` | 아이디(소문자), bcrypt 비밀번호 해시(pgcrypto) | 없음(로그인 전에 찾음). API 역할은 해시를 뺀 열만 읽기 |
+| `auth_throttle` | 로그인·가입 시도 횟수(아이디별, IP 해시별) | 없음. API 역할은 접근 불가 |
 | `sessions` | 세션 토큰의 SHA-256, 만료 | 없음. API 역할은 접근 불가 |
 | `consents` | `health`(건강정보 서버 보관), `overseas`(국외 처리) 동의와 철회 | FORCE |
 | `records` | `(user_id, kind, key)`마다 `fields`, `field_revs`, `revision`, `seq` | FORCE |
@@ -527,6 +528,7 @@ erDiagram
 
 - 요청마다 한 트랜잭션에서 `SET LOCAL ROLE haru_api`와 `set_config('app.user_id')`를 실행합니다. 설정이 없으면 정책이 NULL과 비교해 아무 행도 보이지 않습니다.
 - 새 기록은 빈 행을 먼저 만든 뒤 `FOR UPDATE`로 잠가, 두 기기가 동시에 보내도 차례로 처리합니다.
+- 비밀번호를 잊으면 관리자가 `node db/reset-password.js 아이디`로 재설정합니다. 그 계정의 세션이 모두 끝납니다.
 - 마이그레이션은 `node db/migrate.js`가 이름 순서대로 한 번씩 적용하고 `schema_migrations`에 남깁니다.
 
 ### 절차 (테이블 분리 때)

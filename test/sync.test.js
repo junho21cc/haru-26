@@ -3,6 +3,7 @@ import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { createApp } from '../api/src/app.js'
 import { pgliteDb, } from '../api/src/db.js'
 import { emptyState, track, trackAll, cycle, resolve, outgoing, unsend } from '../web/src/services/sync.js'
@@ -11,18 +12,12 @@ const ORIGIN = 'https://haru.test'
 let app, cookie
 
 before(async () => {
-  const pg = new PGlite()
+  const pg = new PGlite({ extensions: { pgcrypto } })
   await pg.exec(readFileSync(new URL('../db/001_init.sql', import.meta.url), 'utf8'))
-  const db = pgliteDb(pg)
-  let claims
-  app = createApp({ db, config: { origin: ORIGIN, googleClientId: 'cid', googleClientSecret: 's', authSecret: 'a'.repeat(40), allowedEmails: ['me@example.com'] },
-    fetchImpl: async () => Response.json({ id_token: 'x.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.y' }) })
-  const start = await app(new Request(ORIGIN + '/api/v1/auth/google/start'))
-  const state = new URL(start.headers.get('Location')).searchParams.get('state')
-  claims = { iss: 'https://accounts.google.com', aud: 'cid', exp: Date.now() / 1000 + 600, sub: 'me', email: 'me@example.com', email_verified: true }
-  const cb = await app(new Request(`${ORIGIN}/api/v1/auth/google/callback?code=c&state=${state}`, { headers: { Cookie: start.headers.getSetCookie()[0].split(';')[0] } }))
-  cookie = cb.headers.getSetCookie().find(c => c.startsWith('__Host-haru_session')).split(';')[0]
-  for (const kind of ['health', 'overseas']) await api('/api/v1/consents', { method: 'PUT', body: JSON.stringify({ kind, granted: true }) })
+  app = createApp({ db: pgliteDb(pg), config: { origin: ORIGIN, signupCode: 'invite-code-1234' } })
+  const res = await app(new Request(ORIGIN + '/api/v1/auth/signup', { method: 'POST', headers: { Origin: ORIGIN },
+    body: JSON.stringify({ username: 'me_01', password: 'correct horse 42', code: 'invite-code-1234', consents: { health: true, overseas: true } }) }))
+  cookie = res.headers.getSetCookie().find(c => c.startsWith('__Host-haru_session')).split(';')[0]
 })
 
 function api(path, init = {}) {
