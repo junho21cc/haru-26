@@ -16,8 +16,8 @@ GitHub 저장소의 **Settings → Pages → Build and deployment**에서 게시
 
 1. **Neon:** 싱가포르(`aws-ap-southeast-1`) 리전에 프로젝트를 만들고, 개발 브랜치의 연결 주소로 `DATABASE_URL=... node db/migrate.js`를 실행합니다. 리전은 나중에 바꿀 수 없습니다.
 2. **Google Cloud:** OAuth 동의 화면(외부, 테스트 사용자에 본인 계정)과 웹 애플리케이션 OAuth 클라이언트를 만듭니다. 승인된 리디렉션 URI는 `https://<Workers 주소>/api/v1/auth/google/callback`입니다.
-3. **Cloudflare:** `npx wrangler login` 뒤 `wrangler.toml`의 `APP_ORIGIN`(예: `https://haru.<계정>.workers.dev`), `GOOGLE_CLIENT_ID`, `ALLOWED_EMAILS`를 채우고 비밀 값을 넣습니다.
-   - `npx wrangler secret put DATABASE_URL` · `AUTH_SECRET`(32자 이상 무작위) · `GOOGLE_CLIENT_SECRET`
+3. **Cloudflare:** `npx wrangler login` 뒤 `wrangler.toml`의 `APP_ORIGIN`(예: `https://haru.<계정>.workers.dev`)과 `GOOGLE_CLIENT_ID`를 채우고 비밀 값을 넣습니다.
+   - `npx wrangler secret put DATABASE_URL` · `AUTH_SECRET`(32자 이상 무작위) · `GOOGLE_CLIENT_SECRET` · `ALLOWED_EMAILS`(허용할 Gmail, 쉼표로 구분. 공개 저장소에 남지 않도록 비밀 값으로 넣음)
 4. `npx wrangler deploy`로 배포하고 로그인, 동의, 동기화, 로그아웃, 다른 계정 거부를 확인합니다.
 5. 지금 쓰는 Pages 주소에서 백업을 받아 새 주소에서 복원한 뒤 동기화를 켭니다. 브라우저 기록은 주소마다 따로라 자동으로 옮겨지지 않습니다.
 
