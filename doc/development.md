@@ -16,7 +16,7 @@ Windows에서 Python 런처를 사용한다면 같은 명령에서 `python3` 대
 | `web/icons/` | 홈 화면과 브라우저 탭 아이콘 |
 | `web/src/main.js` | 시작, 저장, 이벤트 처리, 백업과 복원 |
 | `web/src/state.js` | 화면이 함께 쓰는 상태 |
-| `web/src/domain/` | 날짜·기록 계산과 저장 형식 변환. 테스트 대상 |
+| `web/src/domain/` | 날짜·기록 계산, 저장 형식 변환, 영양 계산과 건강 확인. 테스트 대상 |
 | `web/src/storage/store.js` | IndexedDB 저장소 |
 | `web/src/ui/` | 화면 HTML과 도우미 |
 | `web/src/config.js` | 브라우저에서 읽는 기본 설정 |

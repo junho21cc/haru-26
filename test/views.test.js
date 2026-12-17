@@ -6,10 +6,10 @@ import * as V from '../web/src/ui/views.js'
 import { fromLegacy } from '../web/src/domain/migrate.js'
 import { dates, sampleLegacyRecords } from './fixtures.js'
 
-test('182일 × 6개 화면을 오류 없이 그린다', () => {
+test('182일 × 7개 화면을 오류 없이 그린다', () => {
   Object.assign(S, fromLegacy(sampleLegacyRecords(), dates), { today: '2027-03-01', start: 59 })
   for (let i = 0; i < dates.length; i++) {
-    for (let tab = 0; tab < 6; tab++) {
+    for (let tab = 0; tab < 7; tab++) {
       Object.assign(S, { i, tab })
       select()
       const html = V.header() + V.nav() + V.datesBar() + V.screen() + V.footer()

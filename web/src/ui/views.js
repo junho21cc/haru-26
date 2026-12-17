@@ -4,6 +4,8 @@
 import { S, P, dates, entry, mon, titles, exByDate } from '../state.js'
 import { num, isDone, lastSets, needsBackup, backupAge } from '../domain/records.js'
 import { icon, art, esc, won, range, bar, short, field, check, link } from './html.js'
+import { profile, macros } from './profile-view.js'
+import { currentTarget } from '../domain/profile.js'
 
 const done = j => isDone(entry(j), P.days[j][3])
 const sum = (a, f) => a.reduce((n, j) => n + num(f(j)), 0)
@@ -11,27 +13,33 @@ const lastDay = dates.length - 1
 
 export function header() {
   const label = { saving: '저장 중', saved: '기기에 저장됨', error: '저장 실패' }[S.saveState]
-  return `<b>${icon(10)}하루씩</b><span class="save ${S.saveState}" role="status">${label}</span><button class="soft small" data-go="5">${icon(11)}가족 요약</button>`
+  return `<b>${icon(10)}하루씩</b><span class="save ${S.saveState}" role="status">${label}</span><span class=row><button class="soft small" data-go="6">내 정보</button><button class="soft small" data-go="5">${icon(11)}가족 요약</button></span>`
 }
 
 export const nav = () => titles.map((t, j) => `<button class="${S.tab == j ? 'on' : ''}" data-go="${j}">${icon(j)}${t}</button>`).join('')
 
 export function datesBar() {
-  if (S.tab == 5) return ''
+  if (S.tab >= 5) return ''
   const { i, w, r, today } = S
   return `<div class=row><label class=date>2027년 ${short(i)}${icon(8)}<input type=date aria-label="날짜 선택" min="${dates[0]}" max="${dates[lastDay]}" value="${r[0]}" data-action="pick-date"></label><button class="soft small" data-day="${S.start}">${today < dates[0] ? '시작일' : today > dates[lastDay] ? '종료일' : '오늘'}</button></div><div class=row><button aria-label="이전 주" ${w ? '' : 'disabled'} data-day="${i - 7}">${icon(6)}</button><b>${w + 1}주차 <small>/ 26주</small></b><button aria-label="다음 주" ${w < 25 ? '' : 'disabled'} data-day="${i + 7}">${icon(7)}</button></div><div class=week>${range(w * 7, w * 7 + 7).map(j => `<button data-day="${j}" class="${j == i ? 'sel' : ''} ${done(j) ? 'ok' : ''}">${P.days[j][1]}<b>${+dates[j].slice(-2)}</b><i></i></button>`).join('')}</div>`
 }
 
-export const footer = () => S.tab == 5 ? '' : '<p class="sub foot">기록은 이 기기에 자동 저장돼요. 시트 전송은 수동이에요.</p>'
+export const footer = () => S.tab >= 5 ? '' : '<p class="sub foot">기록은 이 기기에 자동 저장돼요. 시트 전송은 수동이에요.</p>'
 
-export const screen = () => [home, work, food, cash, stats, family][S.tab]()
+export const screen = () => [home, work, food, cash, stats, family, profile][S.tab]()
 
 export const weekCount = () => range(S.w * 7, S.w * 7 + 7).filter(done).length
 
 function home() {
   const { r, i, ex, w, meal, m, today } = S, n = weekCount()
   return `<div class=hero>${art}<small>${today < dates[0] ? '계획 미리보기 · ' : ''}DAY ${i + 1} / 182</small><h1>${r[3] === '휴식' ? '회복하는 날' : r[3]}</h1><div>${r[3] == '휴식' ? '편안하게 쉬어 가요' : '08:30 · ' + r[15]}</div><button class=primary data-go="1">${r[3] == '휴식' ? '회복 기록' : '운동 열기'} ${icon(5)}</button></div>${remind()}<div class=card><div class=row><b>이번 주 출석</b><b id=attend>${n} / 5회</b></div>${bar(n, 5)}<small>실제 운동 시간을 입력하면 출석으로 기록돼요.</small></div>
-<h2>하루 일정</h2><div class=card>${[['06:00', '기상 · 체중 측정', 9], ['06:30', meal[1], 2], ...(r[3] == '휴식' ? [] : [['08:30', r[3] + (ex.length && w >= 2 ? ' · 선택 1종 가능' : '') + ' · 오후 3:30 대체 가능', 1]]), ['12:00', meal[3], 2], ['18:00', meal[5], 2], ['22:00', '취침 준비', 9]].map(([t, v, k]) => `<div class=line><span class="box ${k == 2 ? 'b' : k == 9 ? 'c' : ''}">${icon(k)}</span><div class=grow><small>${t}</small><br><b>${v}</b></div>${k == 1 ? '<button data-go="1" aria-label="운동 보기">' + icon(7) + '</button>' : check('time' + t, '<span hidden>' + v + '</span>')}</div>`).join('')}</div><div class=row><h2>오늘의 식단</h2><button data-go="2">식단 보기 ${icon(7)}</button></div><div class="card row"><div><small>계획 열량</small><br><strong>${meal[7]}</strong> kcal</div><div><small>단백질</small><br><strong>${meal[8]}</strong> g</div><div><small>집밥 원가</small><br><b>${meal[9]}원</b></div></div>${record()}<button class="soft wide" data-go="3">${P.budget[m][0]} 예산 · ${P.budget[m][5]}원 ${icon(7)}</button>`
+<h2>하루 일정</h2><div class=card>${[['06:00', '기상 · 체중 측정', 9], ['06:30', meal[1], 2], ...(r[3] == '휴식' ? [] : [['08:30', r[3] + (ex.length && w >= 2 ? ' · 선택 1종 가능' : '') + ' · 오후 3:30 대체 가능', 1]]), ['12:00', meal[3], 2], ['18:00', meal[5], 2], ['22:00', '취침 준비', 9]].map(([t, v, k]) => `<div class=line><span class="box ${k == 2 ? 'b' : k == 9 ? 'c' : ''}">${icon(k)}</span><div class=grow><small>${t}</small><br><b>${v}</b></div>${k == 1 ? '<button data-go="1" aria-label="운동 보기">' + icon(7) + '</button>' : check('time' + t, '<span hidden>' + v + '</span>')}</div>`).join('')}</div><div class=row><h2>오늘의 식단</h2><button data-go="2">식단 보기 ${icon(7)}</button></div><div class="card row"><div><small>계획 열량</small><br><strong>${meal[7]}</strong> kcal</div><div><small>단백질</small><br><strong>${meal[8]}</strong> g</div><div><small>집밥 원가</small><br><b>${meal[9]}원</b></div></div>${target()}${record()}<button class="soft wide" data-go="3">${P.budget[m][0]} 예산 · ${P.budget[m][5]}원 ${icon(7)}</button>`
+}
+
+function target() {
+  const t = currentTarget(S.meta, S.today)
+  if (!t) return ''
+  return `<button class="soft wide" data-go="6">내 목표 ${macros(t).split(' · ').slice(0, 2).join(' · ')} <span class=tag>${t.source === 'manual' ? '직접' : '추정'}</span> ${icon(7)}</button>`
 }
 
 function remind() {
