@@ -14,3 +14,11 @@ export function clampIndex(dates, day) {
 
 /** a에서 b까지 지난 일수 */
 export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5)
+
+/** 날짜에 n일을 더한 날짜 */
+export const addDays = (date, n) => new Date(Date.parse(date) + n * 864e5).toISOString().slice(0, 10)
+
+/** 요일. 0 월요일 … 6 일요일 */
+export const weekday = date => (new Date(Date.parse(date)).getUTCDay() + 6) % 7
+
+export const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일']

@@ -1,10 +1,13 @@
 // 앱 시작, 저장, 이벤트 처리.
-import { S, dates, select, mon } from './state.js'
+import { S, dates, select, mon, setPlans, legacyDates } from './state.js'
 import { kstDate, clampIndex } from './domain/dates.js'
 import { LEGACY_KEY, SCHEMA_VERSION, fromLegacy, toLegacy, toBackup, parseBackup } from './domain/migrate.js'
 import { openStore } from './storage/store.js'
 import * as V from './ui/views.js'
 import * as PV from './ui/profile-view.js'
+import * as PL from './ui/plan-view.js'
+import { recommend } from './domain/recommend.js'
+import { planVersion, checkDraft } from './domain/plan.js'
 import { evaluate } from './domain/profile.js'
 import { num } from './domain/records.js'
 
@@ -57,7 +60,7 @@ function setMeta(k, v) {
 }
 
 /** 내 정보처럼 묶음으로 저장하는 값 (meta.profile.kg 등) */
-const GROUPS = ['profile', 'goal', 'health', 'manual']
+const GROUPS = ['profile', 'goal', 'health', 'manual', 'env']
 function setGroup(group, k, v) {
   const next = { ...(S.meta[group] || {}), [k]: v }
   if (v === '' || v === false) delete next[k]
@@ -93,6 +96,7 @@ async function start() {
   let data = await store.load()
   if (!data) data = await migrate()
   Object.assign(S, { days: data.days, meta: data.meta, sys: data.sys })
+  setPlans(data.plans)
   S.today = kstDate()
   S.start = clampIndex(dates, S.today)
   S.i = S.start
@@ -107,8 +111,8 @@ async function migrate() {
   if (raw) {
     try { legacy = JSON.parse(raw); from = LEGACY_KEY } catch { toast('이전 기록을 읽지 못했어요. 원본은 그대로 남아 있어요.') }
   }
-  const { days, meta } = fromLegacy(legacy, dates)
-  const data = { days, meta, sys: { schemaVersion: SCHEMA_VERSION, createdAt: new Date().toISOString(), migratedFrom: from } }
+  const { days, meta } = fromLegacy(legacy, legacyDates)
+  const data = { days, meta, plans: [], sys: { schemaVersion: SCHEMA_VERSION, createdAt: new Date().toISOString(), migratedFrom: from } }
   await store.replaceAll(data)
   return data
 }
@@ -120,6 +124,7 @@ const invalid = (el, k) => el.type == 'number' && (+el.value < 0 || k == 'sleep'
 
 document.addEventListener('input', e => {
   const el = e.target, k = el.dataset.k
+  if (el.dataset.dk !== undefined && el.type !== 'checkbox' && el.tagName !== 'SELECT') return setDraft(el, false)
   if (!k) return
   if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
   const v = el.type == 'checkbox' ? el.checked : el.value
@@ -130,7 +135,8 @@ document.addEventListener('input', e => {
   if (S.tab == 6 && owner != 'manual') { $('#plan').innerHTML = PV.planCard(); $('#composition').innerHTML = PV.composition() }
   // 화면 전체를 다시 그리지 않고 바뀐 숫자만 고칩니다.
   if (S.tab == 3) $('#total').innerHTML = V.totals()
-  if (S.tab == 0 && k == 'min') { const n = V.weekCount(); $('.card progress').value = n; $('#attend').textContent = n + ' / 5회' }
+  if (S.tab == 0 && k == 'min') { const n = V.weekCount(); $('.card progress').value = n; $('#attend').textContent = n + ' / ' + V.weekTarget() + '회' }
+  if (S.tab == 7 && owner == 'env' && el.type == 'checkbox') render()
   if (S.tab == 1 && $('#count')) $('#count').textContent = V.count()
   if (S.tab == 5) $('#report').textContent = V.report()
 })
@@ -147,6 +153,20 @@ document.addEventListener('click', e => {
     'copy-extra': () => { const t = V.extraText(); t ? copy(t) : toast('수행 기록을 먼저 입력하세요.') },
     transfer: () => copy(V.transferText(+el.dataset.n)),
     'save-target': () => saveTarget('auto'), 'save-manual': () => saveTarget('manual'),
+    'plan-mode': () => { S.planMode = el.dataset.mode; S.draftPreview = false; render() },
+    'cal-month': () => { S.calMonth = el.dataset.month; render() },
+    'cal-pick': () => pickDate(el.dataset.date),
+    'cal-rest': () => addEdit({ op: 'rest', date: S.pick, scope: S.scope }),
+    'swap-start': () => { S.swapFrom = S.pick; render() },
+    'swap-cancel': () => { S.swapFrom = ''; render() },
+    'pending-clear': () => { S.pending = []; render() },
+    'pending-save': () => { const p = PL.preview(); if (p?.next) savePlan(p.next, '새 버전으로 바꿨어요. 지난 날짜는 그대로예요.') },
+    'reco-run': runRecommend,
+    'draft-new': () => { S.reco = null; setMeta('planDraft', PL.templateDraft(el.dataset.template, S.today)); render() },
+    'draft-preview': () => { S.draftPreview = true; $('#draft-preview').innerHTML = PL.draftDiff() },
+    'draft-save': saveDraft,
+    'draft-discard': () => { if (confirm('초안을 버릴까요?')) { setMeta('planDraft', null); S.reco = null; render() } },
+    'item-remove': () => editDraft(d => d.pattern[+el.dataset.slot].items.splice(+el.dataset.item, 1)),
   }
   actions[el.dataset.action]?.()
 })
@@ -159,8 +179,91 @@ document.addEventListener('change', e => {
     case 'family-month': go(5, dates.findIndex((d, j) => mon(j) == +el.value)); break
     case 'health': S.health = el.checked; $('#report').textContent = V.report(); break
     case 'restore': restore(el); break
+    case 'scope': S.scope = el.value; break
+    case 'cal-replace': if (el.value) addEdit({ op: 'replace', date: S.pick, index: +el.dataset.index, name: el.value, scope: S.scope }); break
+    case 'item-add': if (el.value) editDraft(d => d.pattern[+el.dataset.slot].items.push({ name: el.value })); break
+    default: if (el.dataset.dk !== undefined && (el.type === 'checkbox' || el.tagName === 'SELECT')) setDraft(el, true)
   }
 })
+
+// ---------- 운동 계획 ----------
+
+function pickDate(d) {
+  if (S.swapFrom && d !== S.swapFrom) {
+    const from = S.swapFrom
+    S.swapFrom = ''
+    return addEdit({ op: 'swap', date: from, other: d })
+  }
+  S.pick = d
+  render()
+}
+
+/** 바꾸기를 미리보기에 더합니다. 잠긴 날짜가 들어가면 더하지 않습니다. */
+function addEdit(edit) {
+  S.pending = [...S.pending, edit]
+  const p = PL.preview()
+  if (!p || p.error) { S.pending = S.pending.slice(0, -1); toast(p ? '지난 날이나 운동을 기록한 날은 바꿀 수 없어요.' : '바뀌는 내용이 없어요.') }
+  render()
+}
+
+function savePlan(next, message) {
+  const plans = [...S.versions, next]
+  S.pending = []
+  setPlans(plans)
+  store.putPlans(plans).catch(() => {})
+  S.i = Math.min(S.i, dates.length - 1)
+  S.start = clampIndex(dates, S.today)
+  render()
+  toast(message)
+}
+
+function runRecommend() {
+  const r = recommend(PL.recommendInput())
+  S.reco = r
+  if (r.status === 'ok') { setMeta('planDraft', r.draft); S.planMode = 'draft'; S.draftPreview = false }
+  render()
+}
+
+function saveDraft() {
+  const d = S.meta.planDraft
+  if (!d || checkDraft(d, S.today, S.days).length) return toast('초안 입력을 확인해 주세요.')
+  const source = S.reco?.status === 'ok' ? 'recommend' : 'manual'
+  savePlan(planVersion(S.versions, d, S.today, source), d.start + '부터 새 계획을 적용해요.')
+  setMeta('planDraft', null)
+  S.reco = null
+  S.planMode = 'calendar'
+  render()
+}
+
+function editDraft(fn) {
+  const d = structuredClone(S.meta.planDraft)
+  fn(d)
+  setMeta('planDraft', d)
+  S.draftPreview = false
+  render()
+}
+
+const DRAFT_NUM = ['weeks', 'level', 'sets', 'cardioMin']
+/** 초안 칸 입력. 글자 입력 중에는 화면을 다시 그리지 않고 예상 시간과 오류만 고칩니다. */
+function setDraft(el, rerender) {
+  const d = structuredClone(S.meta.planDraft), k = el.dataset.dk
+  let v = el.type === 'checkbox' ? el.checked : el.value
+  if (DRAFT_NUM.includes(k)) v = v === '' ? '' : Number(v)
+  const slot = el.dataset.slot !== undefined ? d.pattern[+el.dataset.slot] : null
+  if (!slot) d[k] = v
+  else if (el.dataset.item !== undefined) slot.items[+el.dataset.item][k] = v
+  else if (k === 'type') Object.assign(slot, v === 'rest' ? { type: 'rest', title: '휴식', items: [], cardio: null } : { type: v, title: slot.type === 'rest' ? (v === 'cardio' ? '유산소' : '근력') : slot.title })
+  else if (k === 'cardioName') slot.cardio = v ? { name: v, min: slot.cardio?.min || 15, max: 180 } : null
+  else if (k === 'cardioMin') slot.cardio && (slot.cardio.min = Math.max(5, Math.min(180, +v || 5)))
+  else slot[k] = v
+  setMeta('planDraft', d)
+  S.draftPreview = false
+  if (rerender) return render()
+  if (slot) $('#est' + el.dataset.slot).textContent = PL.slotEstimate(d, +el.dataset.slot)
+  $('#draft-errors').innerHTML = checkDraft(d, S.today, S.days).map(t => `<p class=warn-text>${t}</p>`).join('')
+  $('[data-action=draft-save]').disabled = checkDraft(d, S.today, S.days).length > 0
+  $('#draft-preview').innerHTML = ''
+}
 
 // ---------- 공유·백업 ----------
 
@@ -190,16 +293,18 @@ function backup() {
   download(toBackup(S), 'haru-' + S.today + '.json')
 }
 
-const backupLegacy = () => download(toLegacy(S, dates), 'haru26-' + S.today + '.json')
+const backupLegacy = () => download(toLegacy(S, legacyDates), 'haru26-' + S.today + '.json')
 
 async function restore(el) {
   let data
-  try { data = parseBackup(JSON.parse(await el.files[0].text()), dates) } catch { el.value = ''; return toast('올바른 백업 파일을 선택하세요.') }
+  try { data = parseBackup(JSON.parse(await el.files[0].text()), legacyDates) } catch { el.value = ''; return toast('올바른 백업 파일을 선택하세요.') }
   if (!confirm('지금 기록을 백업 내용으로 교체할까요?')) { el.value = ''; return }
   try {
     await store.replaceAll({ ...data, sys: { ...S.sys, restoredAt: new Date().toISOString() } })
-    Object.assign(S, data)
-    go(4)
+    Object.assign(S, { days: data.days, meta: data.meta })
+    setPlans(data.plans)
+    S.start = clampIndex(dates, S.today)
+    go(4, S.start)
     toast('백업을 복원했어요.')
   } catch { toast('복원하지 못했어요. 기존 기록은 그대로예요.') }
 }

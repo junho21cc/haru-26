@@ -1,0 +1,220 @@
+// 운동 계획과 버전. 설계는 doc/database.md 4절(계획 이력 규칙)에 있습니다.
+//
+// 버전 = { v, at, start, source, name, days }
+//   start부터 그 버전이 적용됩니다. 날짜 d의 계획은 start ≤ d인 가장 새 버전에서 찾습니다.
+//   새 버전은 오늘 이후에만 시작하므로 지난 날짜의 목표는 바뀌지 않습니다.
+// 하루 = { type: 'strength' | 'cardio' | 'rest', title, items: [{ name, sets, reps }], cardio: { name, min } | null, legacy? }
+//   legacy는 기존 26주 계획의 날짜 위치로, 그날의 안내문을 그대로 보여 주는 데 씁니다.
+import { P } from '../data/plan-2027.js'
+import { addDays, daysBetween, weekday, WEEKDAYS } from './dates.js'
+import { byName } from './exercises.js'
+
+export const LEGACY = 'legacy-2027'
+export const MAX_WEEKS = 52
+export const legacyDates = P.days.map(r => r[0])
+
+const TYPES = { '휴식': 'rest', '유산소': 'cardio' }
+
+function legacyDay(j) {
+  const r = P.days[j]
+  const items = P.ex.filter(e => e[0] === r[0]).map(([, name, sets, reps]) => ({ name, sets: +sets, reps }))
+  return { type: TYPES[r[3]] || 'strength', title: r[3], items, cardio: +r[8] ? { name: r[7], min: +r[8] } : null, legacy: j }
+}
+
+let legacyCache
+export const legacyVersion = () => ({ v: 1, at: '2026-12-13', start: legacyDates[0], source: LEGACY, name: '2027 26주 계획' })
+
+/** 버전의 하루 목록. 기존 계획은 저장하지 않고 원본에서 만듭니다. */
+export function daysOf(version) {
+  if (version.source === LEGACY && !version.days) return (legacyCache ??= P.days.map((_, j) => legacyDay(j)))
+  return version.days
+}
+
+/** 저장된 버전이 없으면 기존 26주 계획 하나로 시작합니다. */
+export const versionsOf = stored => (stored && stored.length ? stored : [legacyVersion()])
+
+/** 날짜의 계획. 계획이 없는 날이면 null */
+export function resolve(versions, date) {
+  for (let k = versions.length - 1; k >= 0; k--) {
+    const v = versions[k]
+    if (v.start > date) continue
+    const day = daysOf(v)[daysBetween(v.start, date)]
+    return day ? { day, version: v } : null
+  }
+  return null
+}
+
+/** 앱의 날짜 축: 첫 계획의 시작부터 계획이 있는 마지막 날까지 */
+export function timeline(versions) {
+  const first = versions.reduce((a, v) => (v.start < a ? v.start : a), versions[0].start)
+  let last = first
+  for (const v of versions) {
+    const end = addDays(v.start, daysOf(v).length - 1)
+    if (end > last) last = end
+  }
+  while (last > first && !resolve(versions, last)) last = addDays(last, -1)
+  const out = []
+  for (let d = first; d <= last; d = addDays(d, 1)) out.push(d)
+  return out
+}
+
+// ---------- 화면용 변환 ----------
+
+const DEFAULT_TEXT = {
+  rest: ['편안하게 쉬어 가요', '가벼운 산책이나 스트레칭은 괜찮아요.'],
+  cardio: ['가볍게 5~10분', '대화할 수 있는 속도로 시작하고 끝 5분은 천천히.'],
+  strength: ['가볍게 5~10분', '앞으로 2~3회 더 할 수 있는 강도. 세트 사이 90~180초.'],
+}
+
+/**
+ * 기존 화면이 읽는 하루 행([날짜, 요일, 주차, 제목, 준비, 종목, 세트, 유산소, 유산소 분, 정리, 강도, 식사, 증량, 시간, 준비 안내, 예상 시간]).
+ * 기존 계획에서 바뀌지 않은 날은 원래 안내문을 씁니다.
+ */
+export function row(day, date, index) {
+  if (!day) return [date, WEEKDAYS[weekday(date)], String(Math.floor(index / 7) + 1), '휴식', '—', '—', '—', '—', '0', '계획이 없는 날이에요', '', '평소 식사 유지.', '', '—', '', '—']
+  if (day.legacy !== undefined) {
+    const r = [...P.days[day.legacy]]
+    const same = r[0] === date && r[3] === day.title && sameItems(legacyDay(day.legacy).items, day.items)
+    if (same) return r
+    r[0] = date; r[1] = WEEKDAYS[weekday(date)]; r[2] = String(Math.floor(index / 7) + 1)
+    return fill(r, day)
+  }
+  const [warm, intensity] = DEFAULT_TEXT[day.type]
+  const r = [date, WEEKDAYS[weekday(date)], String(Math.floor(index / 7) + 1), '', warm, '', '', '', '', '천천히 5분 정리', intensity, '운동 전 소화 편한 식사, 다음 끼니에 단백질과 밥.', '목표 반복 상한을 2회 연속 채우고 통증이 없으면 최소 단위로 증량.', '계획한 시간', '오늘 종목의 준비 연습을 가볍게 한 뒤 시작.', '']
+  return fill(r, day)
+}
+
+function fill(r, day) {
+  r[3] = day.type === 'rest' ? '휴식' : day.title
+  r[5] = day.items.length ? day.items.map(i => i.name).join(' → ') : '—'
+  r[6] = day.items.length ? day.items.map(i => i.sets).join(' / ') + '세트' : '—'
+  r[7] = day.cardio ? day.cardio.name : '—'
+  r[8] = String(day.cardio ? day.cardio.min : 0)
+  r[15] = day.type === 'rest' ? '—' : `약 ${estimate(day)}분`
+  return r
+}
+
+const sameItems = (a, b) => a.length === b.length && a.every((x, k) => x.name === b[k].name && x.sets === b[k].sets && x.reps === b[k].reps)
+
+/** 화면의 운동 배정표 형식 [날짜, 이름, 세트, 반복] */
+export const exRows = (day, date) => (day ? day.items.map(i => [date, i.name, String(i.sets), i.reps]) : [])
+
+// ---------- 시간과 세트 ----------
+
+/** 예상 시간(분): 준비 8 + Σ세트 × (반복 10회 × 4초 + 휴식 120초) + 종목 전환 2 + 유산소 + 정리 5 */
+export function estimate(day) {
+  if (day.type === 'rest') return 0
+  const sets = day.items.reduce((n, i) => n + i.sets, 0)
+  return Math.round(8 + sets * (40 + 120) / 60 + Math.max(0, day.items.length - 1) * 2 + (day.cardio?.min || 0) + 5)
+}
+
+/** 주차별 세트 수 (recommendation.md 4절). 주요 종목만 6주부터 3세트 */
+export function setsFor(week, level, main = true) {
+  if (level >= 2) return week === 0 ? 2 : week < 5 ? (main ? 3 : 2) : 3
+  return week === 0 ? 1 : week < 5 ? 2 : main ? 3 : 2
+}
+
+// ---------- 초안 → 날짜별 계획 ----------
+
+/**
+ * 초안 = { name, start, weeks, level, progression, pattern: [월~일 7칸] }
+ * 칸 = { type, title, items: [{ name, sets?, reps }], cardio: { name, min, max? } | null, maxSets? }
+ * progression이면 세트는 주차표를 따르고, 유산소는 주마다 step분(최대 10%)씩 늘립니다. 아니면 칸의 값을 그대로 씁니다.
+ */
+export function expand(draft) {
+  const days = []
+  for (let k = 0; k < draft.weeks * 7; k++) {
+    const date = addDays(draft.start, k), week = Math.floor(k / 7)
+    const slot = draft.pattern[weekday(date)]
+    if (!slot || slot.type === 'rest') { days.push({ type: 'rest', title: '휴식', items: [], cardio: null }); continue }
+    const items = slot.items.map(i => ({ name: i.name, reps: i.reps || byName(i.name)?.reps || '8~12회',
+      sets: draft.progression ? Math.min(slot.maxSets || 3, setsFor(week, draft.level, !byName(i.name)?.small)) : Math.max(1, +i.sets || 1) }))
+    let cardio = null
+    if (slot.cardio) {
+      const c = slot.cardio, grow = draft.progression ? growCardio(c.min, week, c.max) : c.min
+      cardio = { name: c.name, min: grow }
+    }
+    days.push({ type: slot.type, title: slot.title, items, cardio })
+  }
+  return days
+}
+
+/** 유산소 시간: 주마다 최대 10%, 짧으면 주당 최대 10분까지, max를 넘지 않음 */
+export function growCardio(min, week, max = Infinity) {
+  let m = min
+  for (let w = 0; w < week; w++) m = Math.min(max, m + Math.min(10, Math.max(1, Math.floor(m * 0.1))))
+  return m
+}
+
+export function checkDraft(draft, today, records = {}) {
+  const errors = []
+  if (draft.start === today && hasWorkoutRecord(records[today])) errors.push('오늘 운동을 이미 기록해서 새 계획은 내일부터 시작할 수 있어요.')
+  if (!Number.isInteger(+draft.weeks) || draft.weeks < 1 || draft.weeks > MAX_WEEKS) errors.push('기간은 1~52주로 정해 주세요.')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.start || '') || draft.start < today) errors.push('시작일은 오늘 이후로 정해 주세요.')
+  if (!draft.pattern?.some(s => s && s.type !== 'rest')) errors.push('운동하는 요일을 하루 이상 정해 주세요.')
+  if (!draft.pattern?.some(s => !s || s.type === 'rest')) errors.push('주 1일 이상 쉬는 날을 두세요.')
+  return errors
+}
+
+// ---------- 바꾸기 ----------
+
+/** 기록한 운동이 있는 날은 계획을 바꾸면 기록과 종목 순서가 어긋나므로 잠급니다. */
+export const hasWorkoutRecord = entry => Object.entries(entry || {}).some(([k, v]) => /^(w|r)\d|^set\d|^extra/.test(k) && v !== '' && v !== false)
+
+export const editable = (date, today, records) => date >= today && !hasWorkoutRecord(records[date])
+
+/**
+ * 바꾸기 목록을 적용한 새 버전. 바뀐 첫날부터 시작합니다.
+ * 바꾸기 = { op: 'rest', date } | { op: 'swap', date, other } | { op: 'replace', date, index, name }
+ * scope 'after'면 rest·replace를 그날 이후 같은 요일 전체에 적용합니다.
+ */
+export function applyEdits(versions, edits, { today, records, at = today }) {
+  const dates = timeline(versions)
+  const map = new Map(dates.map(d => [d, clone(resolve(versions, d)?.day)]))
+  const touched = new Set()
+  const lock = d => { if (!editable(d, today, records)) throw new Error('locked:' + d) }
+  for (const e of edits) {
+    const targets = e.op !== 'swap' && e.scope === 'after'
+      ? dates.filter(d => d >= e.date && weekday(d) === weekday(e.date) && editable(d, today, records)) : [e.date]
+    if (e.op === 'swap') { lock(e.date); lock(e.other) } else if (e.scope !== 'after') lock(e.date)
+    for (const d of targets) {
+      const day = map.get(d)
+      if (!day && e.op !== 'swap') continue
+      if (e.op === 'rest') map.set(d, { ...day, type: 'rest', title: '휴식', items: [], cardio: null })
+      if (e.op === 'replace') {
+        if (!day.items[e.index]) continue
+        const meta = byName(e.name)
+        day.items[e.index] = { ...day.items[e.index], name: e.name, reps: meta?.reps || day.items[e.index].reps }
+      }
+      if (e.op === 'swap') { const a = map.get(e.date); map.set(e.date, map.get(e.other)); map.set(e.other, a); touched.add(e.other) }
+      touched.add(d)
+    }
+  }
+  if (!touched.size) return null
+  const start = [...touched].sort()[0]
+  const days = dates.filter(d => d >= start).map(d => map.get(d) || { type: 'rest', title: '휴식', items: [], cardio: null })
+  const base = resolve(versions, start)?.version
+  return { v: nextV(versions), at, start, source: 'edit', name: base?.name || '내 계획', days }
+}
+
+/** 새 계획을 시작일부터 적용하는 버전 */
+export const planVersion = (versions, draft, at, source) =>
+  ({ v: nextV(versions), at, start: draft.start, source, name: draft.name || '내 계획', days: expand(draft) })
+
+const nextV = versions => Math.max(...versions.map(v => v.v)) + 1
+const clone = x => (x ? JSON.parse(JSON.stringify(x)) : x)
+
+const summary = day => !day ? '계획 없음' : day.type === 'rest' ? '휴식'
+  : [day.title, day.items.length ? day.items.map(i => `${i.name} ${i.sets}세트`).join(', ') : '', day.cardio ? `${day.cardio.name} ${day.cardio.min}분` : ''].filter(Boolean).join(' · ')
+
+/** 새 버전을 더하면 바뀌는 날짜와 전후 내용 */
+export function diff(versions, next) {
+  const after = [...versions, next], out = []
+  const dates = new Set([...timeline(versions), ...timeline(after)])
+  for (const d of [...dates].sort()) {
+    if (d < next.start) continue
+    const a = summary(resolve(versions, d)?.day), b = summary(resolve(after, d)?.day)
+    if (a !== b) out.push({ date: d, before: a, after: b })
+  }
+  return out
+}

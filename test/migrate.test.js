@@ -46,7 +46,7 @@ test('새 백업 형식으로 저장하고 다시 읽을 수 있다', () => {
   const data = fromLegacy(sampleLegacyRecords(), dates)
   const file = JSON.parse(JSON.stringify(toBackup(data, '2027-02-01T00:00:00.000Z')))
   assert.ok(isBackup(file))
-  assert.deepEqual(parseBackup(file, dates), data)
+  assert.deepEqual(parseBackup(file, dates), { ...data, plans: [] })
 })
 
 test('잘못된 백업은 거부한다', () => {
@@ -65,4 +65,19 @@ test('잘못된 백업은 거부한다', () => {
 
 test('글자 필드와 선택 운동 생략값은 이전 규칙대로 허용한다', () => {
   assert.ok(isLegacyBackup({ version: LEGACY_KEY, records: { d0: { pain: '무릎', memo: '메모', extra: '-1', min: '1,000'.replace(',', '') } } }))
+})
+
+test('내 정보·목표가 든 백업을 복원한다 (2단계 버그 수정)', () => {
+  const meta = { profile: { kg: '78', sex: 'male' }, health: { heart: true }, targets: [{ at: '2026-12-16', source: 'auto', kcal: 2240, protein: 112, input: { sex: 'male', kg: 78 } }] }
+  const plans = [{ v: 2, at: '2027-02-01', start: '2027-02-05', source: 'edit', name: 'x', days: [{ type: 'rest', title: '휴식', items: [], cardio: null }] }]
+  const back = parseBackup(JSON.parse(JSON.stringify(toBackup({ days: {}, meta, plans }))), dates)
+  assert.deepEqual(back.meta, meta)
+  assert.deepEqual(back.plans, plans)
+})
+
+test('백업의 묶음 값에도 위험한 키를 거부한다', () => {
+  const bad = JSON.parse('{"format":"haru","schemaVersion":2,"days":{},"meta":{"profile":{"__proto__":{"x":"1"}}}}')
+  assert.throws(() => parseBackup(bad, dates))
+  const badPlan = { format: 'haru', schemaVersion: 2, days: {}, meta: {}, plans: [{ v: 'x', start: 'no', source: 1 }] }
+  assert.throws(() => parseBackup(badPlan, dates))
 })

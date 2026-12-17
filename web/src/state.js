@@ -1,34 +1,57 @@
 // 화면이 함께 쓰는 상태. 저장은 main.js가 맡고, 화면 모듈은 읽기만 합니다.
 import { P } from './data/plan-2027.js'
-import { exercisesByDate } from './domain/records.js'
+import { versionsOf, timeline, resolve, row, exRows, legacyDates } from './domain/plan.js'
 
-export { P }
-export const dates = P.days.map(r => r[0])
-export const exByDate = exercisesByDate(P.ex)
+export { P, legacyDates }
+/** 앱의 날짜 축. 계획 버전이 바뀌면 setPlans()가 내용을 바꿉니다(배열 자체는 그대로). */
+export const dates = []
+/** 날짜별 운동 이름 목록. 지난 기록을 찾을 때 씁니다. */
+export const exByDate = {}
 export const titles = ['홈', '운동', '식단', '지출', '분석']
 
 export const S = {
   days: {},      // { 'YYYY-MM-DD': { 필드: 값 } }
-  meta: {},      // 날짜에 속하지 않는 값: 장보기 체크, 월 계획, 마지막 백업일
+  meta: {},      // 날짜에 속하지 않는 값: 장보기 체크, 월 계획, 마지막 백업일, 내 정보
+  plans: [],     // 저장한 계획 버전. 비어 있으면 기존 26주 계획
+  versions: [],  // 기존 계획을 포함한 버전 목록
   sys: {},       // 스키마 버전, 이전 정보
   today: '', start: 0, i: 0, tab: 0, health: false,
   saveState: 'saved',
+  // 계획 화면
+  planMode: 'calendar', calMonth: '', pick: '', swapFrom: '', pending: [], scope: 'day', reco: null, draftPreview: false,
   // 선택한 날짜에서 계산하는 값
-  r: null, d: null, w: 0, m: 0, meal: null, ex: [],
+  r: null, d: null, day: null, w: 0, m: 0, meal: null, ex: [],
+}
+
+export function setPlans(stored) {
+  S.plans = stored || []
+  S.versions = versionsOf(S.plans)
+  dates.splice(0, dates.length, ...timeline(S.versions))
+  for (const k of Object.keys(exByDate)) delete exByDate[k]
+  for (const d of dates) {
+    const day = resolve(S.versions, d)?.day
+    if (day?.items.length) exByDate[d] = day.items.map(i => i.name)
+  }
 }
 
 /** j번째 날의 기록. 없으면 빈 객체(저장하지 않음) */
 export const entry = j => S.days[dates[j]] || {}
+/** j번째 날의 계획. 계획이 없는 날이면 null */
+export const dayAt = j => resolve(S.versions, dates[j])?.day || null
+/** j번째 날을 기존 화면이 읽는 행 형식으로 */
+export const rowAt = j => row(dayAt(j), dates[j], j)
+export const isWorkoutDay = j => ['strength', 'cardio'].includes(dayAt(j)?.type)
 
 /** 선택한 날짜에 맞춰 계산 값을 갱신합니다. */
 export function select() {
   const i = S.i
-  S.r = P.days[i]
+  S.day = dayAt(i)
+  S.r = row(S.day, dates[i], i)
   S.d = S.days[dates[i]] || {}
   S.w = Math.floor(i / 7)
   S.m = mon(i)
   S.meal = P.food[i % 7]
-  S.ex = P.ex.filter(e => e[0] === S.r[0])
+  S.ex = exRows(S.day, dates[i])
 }
 
 export const mon = j => Math.min(5, Number(dates[j].slice(5, 7)) - 1)

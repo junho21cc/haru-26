@@ -16,6 +16,11 @@ const BAD_KEYS = ['__proto__', 'constructor', 'prototype']
 const safeKeys = o => Object.keys(o).every(k => !BAD_KEYS.includes(k))
 const isValue = v => typeof v === 'string' || typeof v === 'boolean'
 const isValueMap = v => isPlainObject(v) && safeKeys(v) && Object.values(v).every(isValue)
+/** 내 정보·목표·계획처럼 묶음으로 저장하는 값. JSON 값만, 위험한 키 없이, 깊이 8까지 */
+const isData = (v, depth = 0) => depth <= 8 && (v === null || typeof v === 'string' || typeof v === 'boolean' ||
+  (typeof v === 'number' && Number.isFinite(v)) ||
+  (Array.isArray(v) && v.every(x => isData(x, depth + 1))) ||
+  (isPlainObject(v) && safeKeys(v) && Object.values(v).every(x => isData(x, depth + 1))))
 
 /** 이전 형식 → 새 형식. 범위 밖 날짜 키는 meta의 legacy:키로 보존합니다. */
 export function fromLegacy(records, dates) {
@@ -58,17 +63,22 @@ export function isLegacyBackup(x) {
 export function isBackup(x) {
   return isPlainObject(x) && x.format === FORMAT && x.schemaVersion === SCHEMA_VERSION &&
     isPlainObject(x.days) && safeKeys(x.days) && Object.entries(x.days).every(([d, v]) => DATE.test(d) && isValueMap(v)) &&
-    isPlainObject(x.meta) && safeKeys(x.meta) && Object.values(x.meta).every(v => isValue(v) || isValueMap(v))
+    isPlainObject(x.meta) && safeKeys(x.meta) && Object.values(x.meta).every(v => isData(v)) &&
+    (x.plans === undefined || (Array.isArray(x.plans) && isData(x.plans) && x.plans.every(isPlan)))
 }
 
-export function toBackup({ days, meta }, exportedAt = new Date().toISOString()) {
-  return { format: FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt, days: compact(days), meta: { ...meta } }
+/** 계획 버전의 최소 형식. 자세한 구조는 domain/plan.js */
+const isPlan = p => isPlainObject(p) && Number.isInteger(p.v) && DATE.test(p.start) && typeof p.source === 'string' &&
+  (p.days === undefined || (Array.isArray(p.days) && p.days.length <= 52 * 7 + 7))
+
+export function toBackup({ days, meta, plans = [] }, exportedAt = new Date().toISOString()) {
+  return { format: FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt, days: compact(days), meta: { ...meta }, plans: structuredClone(plans) }
 }
 
 /** 백업 파일 내용을 새 형식으로. 알 수 없는 형식이면 오류 */
 export function parseBackup(x, dates) {
-  if (isBackup(x)) return { days: structuredClone(x.days), meta: structuredClone(x.meta) }
-  if (isLegacyBackup(x)) return fromLegacy(x.records, dates)
+  if (isBackup(x)) return { days: structuredClone(x.days), meta: structuredClone(x.meta), plans: structuredClone(x.plans || []) }
+  if (isLegacyBackup(x)) return { ...fromLegacy(x.records, dates), plans: [] }
   throw new Error('unknown backup format')
 }
 
