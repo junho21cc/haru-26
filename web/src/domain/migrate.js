@@ -88,3 +88,16 @@ export function parseBackup(x, dates) {
 /** 빈 하루 기록을 뺍니다. */
 export const compact = days =>
   Object.fromEntries(Object.entries(days || {}).filter(([, v]) => Object.keys(v).length))
+
+/**
+ * 동기화로 주고받는 필드 하나가 올바른지. 서버(api/)도 같은 함수로 검사합니다.
+ * kind: day(하루 기록 필드) · meta(meta 키) · plans(field 'list' = 계획 버전 목록). value null은 지움.
+ */
+export function isField(kind, field, value) {
+  if (typeof field !== 'string' || !field || field.length > 64 || BAD_KEYS.includes(field)) return false
+  if (value === null) return true
+  if (kind === 'day') return isValue(value) || (field === 'foods' && Array.isArray(value) && value.length <= 200 && isData(value))
+  if (kind === 'meta') return isData(value)
+  if (kind === 'plans') return field === 'list' && Array.isArray(value) && value.length <= 200 && value.every(isPlan)
+  return false
+}

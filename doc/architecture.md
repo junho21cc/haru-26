@@ -82,7 +82,9 @@ flowchart LR
 
 `domain/`은 요청받은 폴더 기준에 추가한 위치입니다. 추천과 계산을 화면·서비스에서 분리해 API에서도 같은 코드를 쓰기 위해서입니다. 폴더는 해당 기능을 구현할 때 만듭니다.
 
-## 4. 호스팅과 주소 `미결정 D1`
+## 4. 호스팅과 주소 `결정 D1`
+
+**2026-12-17 결정: A안.** `wrangler.toml`이 `web/`을 정적 파일로, `/api/*`를 `api/src/worker.js`로 보냅니다. 기존 Pages 주소는 백업·새 주소 안내용으로 당분간 유지합니다.
 
 MVP까지는 GitHub Pages를 그대로 씁니다. 로그인을 넣을 때는 다음 제약이 있습니다.
 
@@ -106,10 +108,10 @@ A를 고르면 기존 Pages 주소는 당분간 유지하면서 백업 내려받
 | 타입 검사 | JSDoc + `tsc --noEmit` | 빌드 없이 데이터 형식 오류를 발견 | 전체 TypeScript 전환 |
 | 기기 저장 | IndexedDB | 트랜잭션, 날짜 색인, 전송 대기열에 적합 | `localStorage`: 전체를 한 문자열로 저장 |
 | 테스트 | Node 내장 테스트, Playwright | 의존성이 적고 실제 브라우저 흐름 확인 | Vitest, Cypress |
-| API | Cloudflare Workers + Hono + TypeScript | 서버 관리가 없고 무료 한도로 시작 가능 | Vercel Functions, Neon Functions, 상시 서버 |
+| API | Cloudflare Workers + JavaScript ES 모듈 (5단계 구현: 라우터·인증을 직접 작성, 의존성은 Neon 드라이버 하나) | 서버 관리가 없고 무료 한도로 시작 가능. 웹과 같은 검증 함수를 그대로 씀 | Hono + TypeScript: 경로가 늘면 다시 검토 |
 | DB | Neon PostgreSQL, SQL 마이그레이션 | 관계·제약·RLS 사용 가능 | D1: PostgreSQL 요구와 다름 |
 | DB 연결 | `@neondatabase/serverless`의 HTTP 방식 | Neon이 Workers에서 기본으로 권장하고 여러 쿼리를 한 트랜잭션으로 묶을 수 있음 | WebSocket: 대화형 트랜잭션에만 |
-| 로그인 | Better Auth 계열, Google 로그인 | 사용자 정보를 Neon에 보관 | [security.md](security.md#3-인증-미결정-d2) |
+| 로그인 | Google OAuth(PKCE)를 직접 구현, 세션은 Neon에 해시로 보관 | 본인 사용(D4)에서는 계정 하나라 라이브러리 없이 충분 | Better Auth: 공개할 때 다시 검토 |
 
 HTTP 방식의 범위는 [Neon 드라이버 문서](https://neon.com/docs/serverless/serverless-driver)에서 확인했습니다. 라이브러리 버전은 구현할 때 고정합니다.
 
@@ -133,13 +135,15 @@ HTTP 방식의 범위는 [Neon 드라이버 문서](https://neon.com/docs/server
 
 Neon의 아시아·태평양 리전은 싱가포르와 시드니이며 서울은 없습니다. 프로젝트를 만든 뒤에는 리전을 바꿀 수 없습니다. 한국에서 가까운 싱가포르를 권장하고, 건강정보가 국외에 저장된다는 점을 동의 화면에 알립니다. [Neon 리전](https://neon.com/docs/introduction/regions)
 
-## 7. 저장과 동기화 `설계`
+## 7. 저장과 동기화 `구현됨`
 
 1. 입력이 멈추고 0.5초 뒤 IndexedDB에 저장하고 상태를 `저장됨`으로 바꿉니다.
 2. 로그인 상태면 같은 트랜잭션에서 전송 대기열에 작업을 추가합니다.
 3. 온라인일 때 작업 ID와 마지막으로 본 버전을 함께 보냅니다.
 4. 서버는 작업 ID로 중복을 걸러내고, 버전이 다르면 `409`와 서버 값을 돌려줍니다.
 5. 서로 다른 필드의 변경은 합칩니다. 같은 필드가 다르면 두 값을 보여 주고 사용자가 고릅니다.
+
+구현(`web/src/services/sync.js`, `api/src/sync.js`): 기록 단위는 하루 기록, `meta`, 계획 목록이고 필드마다 마지막으로 바뀐 revision을 둡니다. 앱은 필드마다 서버 값을 확인한 revision을 기억했다가 보낼 때 기준으로 씁니다. 순서는 항상 보내기 → 받기이고, 받을 때 아직 보내지 않았거나 충돌 중인 필드는 덮지 않습니다. 입력 2초 뒤, 1분마다, 다시 연결되거나 앱으로 돌아올 때 동기화합니다.
 
 실패하면 간격을 늘려 가며 재시도하고, 인증 만료와 입력 오류는 자동 재시도하지 않습니다. 화면에는 `기기에 저장됨`과 `동기화됨`을 나누어 표시합니다. 필드별 병합과 버전 확인은 `feature/neon-sync`의 방식을 이어받되, 전체 기록을 JSON 하나로 저장하는 구조와 ChatGPT Sites 헤더 인증은 가져오지 않습니다.
 

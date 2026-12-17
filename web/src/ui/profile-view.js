@@ -24,7 +24,7 @@ function select(owner, k, title, options) {
 const check = (owner, k, title) => `<label class=ask><input type=checkbox data-k="${k}" data-owner="${owner}" ${box(owner)[k] ? 'checked' : ''}>${esc(title)}</label>`
 
 export function profile() {
-  return `<h1>내 정보</h1><p class=sub>입력한 정보와 건강 확인은 이 기기에만 저장돼요. 비워 두어도 기록은 그대로 쓸 수 있어요.</p>
+  return `<h1>내 정보</h1><p class=sub>입력한 정보와 건강 확인은 기기에 저장되고, 동기화를 켜면 서버에도 보관돼요. 비워 두어도 기록은 그대로 쓸 수 있어요.</p>
 <h2>기본 정보</h2><div class=card><div class=grid>
 ${input('profile', 'birth', '생년월', 'month', 'min="1920-01" max="2010-12"')}
 ${select('profile', 'sex', '계산용 성별', { male: '남성', female: '여성' })}

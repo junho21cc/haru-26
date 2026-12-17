@@ -9,6 +9,7 @@ import { estimate } from '../domain/plan.js'
 import { workout, guide, suggestions } from './workout-view.js'
 import { food, planNutrition } from './food-view.js'
 import { statsView } from './stats-view.js'
+import { syncCard } from './sync-view.js'
 import { icon, art, esc, won, range, bar, short, field, check, link } from './html.js'
 import { profile, macros } from './profile-view.js'
 import { plan } from './plan-view.js'
@@ -24,8 +25,18 @@ const weeks = () => Math.ceil(dates.length / 7)
 export const weekTarget = () => range(S.w * 7, Math.min(dates.length, S.w * 7 + 7)).filter(isWorkoutDay).length
 
 export function header() {
-  const label = { saving: '저장 중', saved: '기기에 저장됨', error: '저장 실패' }[S.saveState]
+  const label = saveLabel()
   return `<b>${icon(10)}하루씩</b><span class="save ${S.saveState}" role="status">${label}</span><span class=row><button class="soft small" data-go="6">내 정보</button><button class="soft small" data-go="5">${icon(11)}가족 요약</button></span>`
+}
+
+/** 기기 저장 상태와 서버 동기화 상태를 함께 보여 줍니다. */
+export function saveLabel() {
+  if (S.saveState !== 'saved') return { saving: '저장 중', error: '저장 실패' }[S.saveState]
+  const st = S.syncState
+  if (!S.server.me || !st?.linked) return '기기에 저장됨'
+  if (st.conflicts.length) return '확인할 값 ' + st.conflicts.length + '개'
+  if (st.outbox.length || S.server.status !== 'synced') return '기기에 저장됨 · 보낼 기록 있음'
+  return '동기화됨'
 }
 
 export const nav = () => titles.map((t, j) => `<button class="${S.tab == j ? 'on' : ''}" data-go="${j}">${icon(j)}${t}</button>`).join('')
@@ -38,7 +49,7 @@ export function datesBar() {
 
 export const footer = () => S.tab >= 5 ? '' : '<p class="sub foot">기록은 이 기기에 자동 저장돼요. 시트 전송은 수동이에요.</p>'
 
-export const screen = () => [home, work, food, cash, stats, family, profile, plan][S.tab]()
+export const screen = () => [home, work, food, cash, stats, family, () => profile() + syncCard(), plan][S.tab]()
 
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 
