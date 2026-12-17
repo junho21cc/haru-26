@@ -62,10 +62,13 @@ export function isLegacyBackup(x) {
 
 export function isBackup(x) {
   return isPlainObject(x) && x.format === FORMAT && x.schemaVersion === SCHEMA_VERSION &&
-    isPlainObject(x.days) && safeKeys(x.days) && Object.entries(x.days).every(([d, v]) => DATE.test(d) && isValueMap(v)) &&
+    isPlainObject(x.days) && safeKeys(x.days) && Object.entries(x.days).every(([d, v]) => DATE.test(d) && isDay(v)) &&
     isPlainObject(x.meta) && safeKeys(x.meta) && Object.values(x.meta).every(v => isData(v)) &&
     (x.plans === undefined || (Array.isArray(x.plans) && isData(x.plans) && x.plans.every(isPlan)))
 }
+
+/** 하루 기록: 글자·참거짓 값. 식사 음식(foods)만 목록 */
+const isDay = v => isPlainObject(v) && safeKeys(v) && Object.entries(v).every(([k, x]) => isValue(x) || (k === 'foods' && Array.isArray(x) && x.length <= 200 && isData(x)))
 
 /** 계획 버전의 최소 형식. 자세한 구조는 domain/plan.js */
 const isPlan = p => isPlainObject(p) && Number.isInteger(p.v) && DATE.test(p.start) && typeof p.source === 'string' &&

@@ -19,6 +19,8 @@ export const S = {
   saveState: 'saved',
   // 계획 화면
   planMode: 'calendar', calMonth: '', pick: '', swapFrom: '', pending: [], scope: 'day', reco: null, draftPreview: false,
+  // 통계 기간, 휴식 타이머
+  period: 'month', custom: {}, timerEnd: 0,
   // 선택한 날짜에서 계산하는 값
   r: null, d: null, day: null, w: 0, m: 0, meal: null, ex: [],
 }
@@ -33,6 +35,11 @@ export function setPlans(stored) {
     if (day?.items.length) exByDate[d] = day.items.map(i => i.name)
   }
 }
+
+/** 날짜의 계획 */
+export const dayOf = d => resolve(S.versions, d)?.day || null
+/** 통계·제안 계산에 넘기는 값 */
+export const ctx = () => ({ dates, dayOf, days: S.days, today: S.today })
 
 /** j번째 날의 기록. 없으면 빈 객체(저장하지 않음) */
 export const entry = j => S.days[dates[j]] || {}

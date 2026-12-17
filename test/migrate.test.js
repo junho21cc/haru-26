@@ -81,3 +81,9 @@ test('백업의 묶음 값에도 위험한 키를 거부한다', () => {
   const badPlan = { format: 'haru', schemaVersion: 2, days: {}, meta: {}, plans: [{ v: 'x', start: 'no', source: 1 }] }
   assert.throws(() => parseBackup(badPlan, dates))
 })
+
+test('식사 음식 목록이 든 하루 기록을 복원한다', () => {
+  const days = { '2027-03-01': { kg: '70', foods: [{ name: '사과', amount: '1', unit: '개', kcal: 95, protein: '' }], foodDone: true } }
+  assert.deepEqual(parseBackup(JSON.parse(JSON.stringify(toBackup({ days, meta: {} }))), dates).days, days)
+  assert.throws(() => parseBackup({ format: 'haru', schemaVersion: 2, days: { '2027-03-01': { kg: ['x'] } }, meta: {} }, dates), '음식 외 목록은 거부')
+})
