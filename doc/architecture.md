@@ -18,9 +18,9 @@ GitHub ── Actions: npm test ──(통과)── GitHub Pages (web/)
 | --- | --- |
 | `main.js` | 시작, 이전 형식 옮기기, 저장 호출, 이벤트 위임, 백업·복원, 날짜 갱신 |
 | `state.js` | 화면이 함께 읽는 상태와 계획 데이터 |
-| `domain/` | 날짜·기록 계산, 저장 형식 변환과 백업 검증, 영양 목표(`nutrition.js`), 건강 확인(`screening.js`), 내 정보 평가(`profile.js`). DOM과 저장소를 모르는 순수 함수 |
+| `domain/` | 날짜·기록 계산, 저장 형식 변환과 백업 검증, 영양 목표(`nutrition.js`), 건강 확인(`screening.js`), 내 정보 평가(`profile.js`), 운동 사전(`exercises.js`), 계획 버전(`plan.js`), 운동 추천(`recommend.js`). DOM과 저장소를 모르는 순수 함수 |
 | `storage/store.js` | IndexedDB 읽기·쓰기, 순서대로 쓰기, 저장 상태 알림, localStorage 대체 |
-| `ui/` | 상태를 읽어 HTML 문자열만 만듦. 버튼은 `data-go`, `data-day`, `data-action` 속성으로 표시. 내 정보 화면은 `profile-view.js` |
+| `ui/` | 상태를 읽어 HTML 문자열만 만듦. 버튼은 `data-go`, `data-day`, `data-action` 속성으로 표시. 내 정보 화면은 `profile-view.js`, 계획 화면은 `plan-view.js` |
 | `data/plan-2027.js` | 기존 26주 계획 |
 
 ## 2. 설계 원칙 `설계`
