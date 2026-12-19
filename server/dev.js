@@ -1,5 +1,5 @@
 // 로컬 개발 서버: web/ 정적 파일 + 실제 API. DB는 PGlite(기본은 메모리, 끄면 사라짐).
-//   node api/dev.js [포트]
+//   node server/dev.js [포트]
 // 초대 코드는 dev-invite-code(실제 배포에서는 비밀 값 SIGNUP_CODE).
 import { createServer } from 'node:http'
 import { readFileSync, existsSync, statSync } from 'node:fs'

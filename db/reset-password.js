@@ -3,7 +3,7 @@
 // 새 비밀번호는 실행 중에 묻습니다(명령 기록에 남지 않게). 앱에서 로그인한 뒤 내 정보 → 비밀번호 변경으로 다시 바꾸게 합니다.
 import { createInterface } from 'node:readline/promises'
 import { Pool } from '@neondatabase/serverless'
-import { normalizeName, passwordProblem } from '../api/src/auth.js'
+import { normalizeName, passwordProblem } from '../server/src/auth.js'
 
 const url = process.env.DATABASE_URL, username = normalizeName(process.argv[2])
 if (!url || !username) { console.error('사용법: DATABASE_URL=... node db/reset-password.js 아이디'); process.exit(1) }

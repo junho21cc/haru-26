@@ -90,7 +90,7 @@ export const compact = days =>
   Object.fromEntries(Object.entries(days || {}).filter(([, v]) => Object.keys(v).length))
 
 /**
- * 동기화로 주고받는 필드 하나가 올바른지. 서버(api/)도 같은 함수로 검사합니다.
+ * 동기화로 주고받는 필드 하나가 올바른지. 서버(server/)도 같은 함수로 검사합니다.
  * kind: day(하루 기록 필드) · meta(meta 키) · plans(field 'list' = 계획 버전 목록). value null은 지움.
  */
 export function isField(kind, field, value) {

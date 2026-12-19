@@ -2,7 +2,7 @@
 #   wrangler secret put DATABASE_URL   Neon 연결 주소
 #   wrangler secret put SIGNUP_CODE    회원가입 초대 코드(12자 이상). 아는 사람만 가입합니다.
 name = "haru"
-main = "api/src/worker.js"
+main = "server/src/worker.js"
 compatibility_date = "2026-12-01"
 
 [assets]

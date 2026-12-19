@@ -2,6 +2,11 @@
 
 최근 변경을 위에 적습니다. 사용자에게 보이는 변화, 데이터 형식, 배포와 설계 결정을 기록합니다.
 
+## 2026-12-19 · 배포 방식 변경
+
+- Cloudflare Workers의 하위 도메인 등록이 막혀 Vercel(무료 Hobby) + Neon으로 배포하도록 바꿨습니다. `api/index.js`가 Vercel 함수 진입점이고, 서버 코드는 `api/`에서 `server/`로 옮겼습니다.
+- 환경 변수는 `DATABASE_URL`, `SIGNUP_CODE` 두 개입니다. Workers 설정(`wrangler.toml`)은 보류로 남겼습니다.
+
 ## 2026-12-17 · 5단계 (코드)
 
 - 결정: D1 Workers 한 주소, D2 Google 로그인, D4 본인 사용.
