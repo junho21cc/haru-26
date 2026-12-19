@@ -6,9 +6,11 @@
 
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
-| GET | `/api/v1/auth/google/start`, `/auth/google/callback` | Google 로그인. 끝나면 `/?login=ok#sync` 등으로 돌아감 |
+| POST | `/api/v1/auth/signup` | `{ username, password, code, consents: { health: true, overseas: true } }`. 초대 코드와 두 동의가 있어야 가입. 성공하면 세션 쿠키와 내 정보 |
+| POST | `/auth/login` | `{ username, password }`. 틀리면 아이디·비밀번호를 구분하지 않고 401, 한도를 넘으면 429 |
 | POST | `/auth/logout` | 세션 폐기 |
-| GET / DELETE | `/me` | 내 정보·동의 상태 / 계정 삭제(로그인 10분 안) |
+| PUT | `/auth/password` | `{ current, next }`. 다른 기기의 세션은 끝남 |
+| GET / DELETE | `/me` | 내 정보(`id`, `username`, 동의 상태) / 계정 삭제(`{ password }`로 본인 확인) |
 | PUT | `/consents` | `{ kind: 'health' \| 'overseas', granted }` |
 | POST | `/sync/push` | 아래 3절 동기화 전송. 결과 `applied`·`duplicate`·`conflict`·`rejected` |
 | GET | `/sync/changes?cursor=` | `{ records: [{ kind, key, fields, revision }], cursor, more }` |

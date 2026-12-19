@@ -50,19 +50,21 @@ npm test
 ## 서버와 동기화
 
 ```sh
-node api/dev.js 8096
+node server/dev.js 8096
 ```
 
-`web/`과 API를 함께 띄우고 DB는 메모리의 PGlite를 씁니다(끄면 사라짐). Google 대신 `http://localhost:8096/api/v1/auth/dev-login?email=dev@example.com`으로 로그인합니다. 이 경로는 `api/dev.js`에만 있고 Workers에는 없습니다.
+`web/`과 API를 함께 띄우고 DB는 메모리의 PGlite를 씁니다(끄면 사라짐). 처음 열면 가입·로그인 화면이 나옵니다. 초대 코드는 `dev-invite-code`입니다.
 
 | 위치 | 내용 |
 | --- | --- |
-| `api/src/worker.js` | Workers 진입점. `/api/*` 밖은 정적 파일 |
-| `api/src/app.js` | 경로, Origin 검사, 동의 확인 |
-| `api/src/auth.js` | Google 로그인, 세션 쿠키 |
-| `api/src/sync.js` | 작업 적용, 충돌, 변경 내려받기 |
-| `api/src/db.js` | Neon·PGlite 연결과 사용자별 RLS 설정 |
+| `api/index.js`, `vercel.json` | Vercel 함수 진입점과 배포 설정 |
+| `server/src/worker.js` | Cloudflare Workers 진입점(보류) |
+| `server/src/app.js` | 경로, Origin 검사, 동의 확인 |
+| `server/src/auth.js` | 가입·로그인, 비밀번호 확인, 시도 한도, 세션 쿠키 |
+| `server/src/sync.js` | 작업 적용, 충돌, 변경 내려받기 |
+| `server/src/db.js` | Neon·PGlite 연결과 사용자별 RLS 설정 |
 | `db/` | SQL 마이그레이션과 적용 스크립트 |
+| `web/src/ui/auth-view.js` | 가입·로그인 화면 |
 | `web/src/services/sync.js` | 앱의 전송 대기열, 받기, 충돌 고르기 |
 
 ## 저장소 확인

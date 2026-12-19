@@ -1,6 +1,6 @@
 # 배포
 
-웹은 [배포 워크플로](../.github/workflows/pages.yml)로 GitHub Pages에 배포합니다. `main`에 `web/` 변경이 푸시되면 실행되며, Actions 화면에서 직접 실행할 수도 있습니다. 로그인·동기화가 들어간 Workers 배포는 아래 절차로 진행하며, 외부 서비스를 만들기 전에 사용자 승인을 받습니다.
+웹은 [배포 워크플로](../.github/workflows/pages.yml)로 GitHub Pages에 배포합니다. `main`에 `web/` 변경이 푸시되면 실행되며, Actions 화면에서 직접 실행할 수도 있습니다. 로그인·동기화가 들어간 앱은 Vercel(무료 Hobby)과 Neon으로 배포합니다. 외부 서비스를 만들기 전에 사용자 승인을 받습니다.
 
 ## GitHub Pages
 
@@ -10,18 +10,31 @@ GitHub 저장소의 **Settings → Pages → Build and deployment**에서 게시
 
 워크플로 파일은 `workflow` 권한이 있는 Git 인증이나 GitHub 웹 화면에서만 수정할 수 있습니다.
 
-## Workers·Neon·Google 설정 `코드 준비됨, 서비스 미생성`
+## Vercel·Neon 설정 `코드 준비됨, 서비스 미생성`
+
+2026-12-19 결정: Cloudflare Workers의 `workers.dev` 하위 도메인 등록이 계속 막혀 Vercel로 바꿨습니다. 처음 한 번만 하며, 계정 만들기와 비밀 값 입력은 사용자가 직접 합니다.
+
+1. **Neon:** 싱가포르(`aws-ap-southeast-1`) 리전에 프로젝트를 만들고 연결 주소로 `node db/migrate.js`를 실행합니다(PowerShell: `$env:DATABASE_URL = Read-Host` 뒤 실행). 리전은 나중에 바꿀 수 없습니다.
+2. **Vercel:** GitHub 계정으로 가입하고 **Add New → Project**에서 이 저장소를 가져옵니다. 설정은 `vercel.json`이 정하므로 그대로 둡니다(정적 파일 `web/`, 함수 `api/index.js`, `/api/v1/*` 다시 쓰기).
+3. **환경 변수(Settings → Environment Variables, Production만):** `DATABASE_URL`(Neon 연결 주소), `SIGNUP_CODE`(회원가입 초대 코드, 12자 이상 무작위). 미리보기 배포에는 넣지 않아 운영 DB에 닿지 않게 합니다. `APP_ORIGIN`은 선택이며 비우면 요청받은 주소를 씁니다.
+4. 넣은 뒤 **Deployments → Redeploy**로 다시 배포하고 가입, 로그인, 틀린 초대 코드·비밀번호 거부, 동기화, 로그아웃을 확인합니다. 이후 `main`에 병합하면 자동으로 배포됩니다.
+5. 비밀번호를 잊으면 `DATABASE_URL=... node db/reset-password.js 아이디`로 재설정합니다.
+6. 지금 쓰는 Pages 주소에서 백업을 받아 새 주소에서 복원합니다. 브라우저 기록은 주소마다 따로라 자동으로 옮겨지지 않습니다.
+
+Hobby 요금제는 개인·비상업용이고, 사이트 비밀번호 보호는 유료라 쓰지 않습니다. 대신 앱의 로그인이 가입한 사용자만 앱을 열게 합니다. 운영 주소는 공개 주소지만 로그인 전에는 가입·로그인 화면만 보입니다.
+
+## Workers 설정 (보류)
+
+같은 코드를 Cloudflare Workers로도 배포할 수 있습니다(`wrangler.toml`, `server/src/worker.js`).
 
 처음 한 번만 합니다. 모두 무료 한도로 시작하며([비용](architecture.md#6-운영-비용-2026-12-14-확인)), 계정 만들기와 비밀 값 입력은 사용자가 직접 합니다.
 
-1. **Neon:** 싱가포르(`aws-ap-southeast-1`) 리전에 프로젝트를 만들고, 개발 브랜치의 연결 주소로 `DATABASE_URL=... node db/migrate.js`를 실행합니다. 리전은 나중에 바꿀 수 없습니다.
-2. **Google Cloud:** OAuth 동의 화면(외부, 테스트 사용자에 본인 계정)과 웹 애플리케이션 OAuth 클라이언트를 만듭니다. 승인된 리디렉션 URI는 `https://<Workers 주소>/api/v1/auth/google/callback`입니다.
-3. **Cloudflare:** `npx wrangler login` 뒤 `wrangler.toml`의 `APP_ORIGIN`(예: `https://haru.<계정>.workers.dev`), `GOOGLE_CLIENT_ID`, `ALLOWED_EMAILS`를 채우고 비밀 값을 넣습니다.
-   - `npx wrangler secret put DATABASE_URL` · `AUTH_SECRET`(32자 이상 무작위) · `GOOGLE_CLIENT_SECRET`
-4. `npx wrangler deploy`로 배포하고 로그인, 동의, 동기화, 로그아웃, 다른 계정 거부를 확인합니다.
-5. 지금 쓰는 Pages 주소에서 백업을 받아 새 주소에서 복원한 뒤 동기화를 켭니다. 브라우저 기록은 주소마다 따로라 자동으로 옮겨지지 않습니다.
+1. **Neon:** 위와 같습니다.
+2. **Cloudflare:** Workers & Pages에서 계정 하위 도메인을 정하고 `npx wrangler login`. `wrangler.toml`의 `APP_ORIGIN`(예: `https://haru.<하위도메인>.workers.dev`)을 채우고 비밀 값을 넣습니다.
+   - `npx wrangler secret put DATABASE_URL` · `SIGNUP_CODE`(회원가입 초대 코드, 12자 이상 무작위)
+3. `npx wrangler deploy`로 배포하고 가입, 로그인, 틀린 초대 코드·비밀번호 거부, 동기화, 로그아웃을 확인합니다.
 
-로컬에서는 외부 서비스 없이 `node api/dev.js`로 같은 API를 PGlite 위에서 띄웁니다([로컬 개발](development.md#서버와-동기화)).
+로컬에서는 외부 서비스 없이 `node server/dev.js`로 같은 API를 PGlite 위에서 띄웁니다([로컬 개발](development.md#서버와-동기화)).
 
 ## API와 Neon 운영 절차
 

@@ -22,7 +22,9 @@ export const S = {
   // 통계 기간, 휴식 타이머
   period: 'month', custom: {}, timerEnd: 0,
   // 서버 동기화: available(이 주소에 API가 있는지, 확인 전 null), me(로그인 정보), status, lastSync
-  server: { available: null, me: null, status: '', lastSync: '' },
+  // offline(서버에 연결하지 못함), auth.mode(가입·로그인 화면: login | signup)
+  server: { available: null, offline: false, me: null, status: '', lastSync: '' },
+  auth: { mode: 'login' },
   syncState: null,
   // 선택한 날짜에서 계산하는 값
   r: null, d: null, day: null, w: 0, m: 0, meal: null, ex: [],

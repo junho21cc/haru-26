@@ -6,11 +6,22 @@
 -- 2. 개인 테이블은 RLS를 켜고 FORCE 합니다. 테이블 소유자도 정책을 따릅니다.
 -- 3. 쿼리에도 user_id 조건을 넣어 이중으로 막습니다.
 
+-- 비밀번호 해시(bcrypt)를 DB에서 계산합니다. Neon과 PGlite 모두 지원합니다.
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- 아이디는 소문자로 저장합니다. 이메일 등 다른 개인정보는 받지 않습니다.
 CREATE TABLE app_users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  google_sub text NOT NULL UNIQUE,
-  email text NOT NULL,
+  username text NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9_]{4,20}$'),
+  password_hash text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 로그인·가입 시도 횟수. key는 'login:아이디' 또는 'ip:'+IP의 SHA-256. API 역할은 접근할 수 없습니다.
+CREATE TABLE auth_throttle (
+  key text PRIMARY KEY,
+  count integer NOT NULL,
+  window_start timestamptz NOT NULL
 );
 
 -- 세션 토큰은 해시만 저장합니다. 로그인 전에 찾아야 해서 RLS 대상이 아닙니다.
@@ -63,7 +74,7 @@ END $$;
 GRANT haru_api TO CURRENT_USER;
 GRANT USAGE ON SCHEMA public TO haru_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON consents, records, sync_ops TO haru_api;
-GRANT SELECT ON app_users TO haru_api;
+GRANT SELECT (id, username, created_at) ON app_users TO haru_api;
 GRANT USAGE ON SEQUENCE record_seq TO haru_api;
 
 ALTER TABLE consents ENABLE ROW LEVEL SECURITY;
