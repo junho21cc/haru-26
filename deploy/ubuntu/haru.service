@@ -1,0 +1,26 @@
+# 하루씩 앱 서버. setup.sh가 /etc/systemd/system/haru.service로 복사합니다.
+[Unit]
+Description=haru app server
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+User=haru
+Group=haru
+WorkingDirectory=/opt/haru
+EnvironmentFile=/etc/haru/haru.env
+ExecStart=/usr/bin/node /opt/haru/server/node.js
+Restart=on-failure
+RestartSec=3
+# 보호: 코드와 시스템은 읽기만, 홈·임시 폴더 분리, 권한 상승 금지
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

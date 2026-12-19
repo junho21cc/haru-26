@@ -10,7 +10,31 @@ GitHub 저장소의 **Settings → Pages → Build and deployment**에서 게시
 
 워크플로 파일은 `workflow` 권한이 있는 Git 인증이나 GitHub 웹 화면에서만 수정할 수 있습니다.
 
-## Vercel·Neon 설정 `코드 준비됨, 서비스 미생성`
+## 우분투 VM(VMware) 설치 `스크립트 준비됨`
+
+2026-12-19 결정: 내 PC의 VMware에 우분투를 설치하고, 앱 서버와 PostgreSQL을 같은 VM에 둡니다. 기록이 PC 밖으로 나가지 않고, 이 PC의 브라우저에서만 접속합니다(VMware NAT).
+
+| 구성 | 내용 |
+| --- | --- |
+| 앱 서버 | `server/node.js`(Node 22 이상), systemd `haru.service`, 127.0.0.1:3000 |
+| DB | 같은 VM의 PostgreSQL. 사용자 `haru`(DB 소유자), API 역할 `haru_api`. 127.0.0.1에서만 접속 |
+| HTTPS | Caddy `tls internal`(내부 인증 기관). 주소 `https://haru.test` |
+| 비밀 값 | `/etc/haru/haru.env`(root:haru 640): `DATABASE_URL`(자동 생성 비밀번호), `SIGNUP_CODE`, `APP_ORIGIN` |
+| 백업 | `haru-backup.timer`가 매일 03:30 `pg_dump`, `/var/backups/haru`에 14일 보관 |
+
+1. **VMware Workstation Pro**(개인 무료)를 설치하고 **Ubuntu Server 24.04 LTS 이상** ISO로 VM을 만듭니다. 권장: CPU 2개, 메모리 4GB, 디스크 25GB, 네트워크 NAT. 설치 중 **Install OpenSSH server**를 켭니다.
+2. VM에 로그인해 설치 스크립트를 받아 실행합니다. 초대 코드를 묻고(비우면 자동 생성), 끝나면 VM 주소를 알려 줍니다.
+   ```sh
+   curl -fsSLO https://raw.githubusercontent.com/junho21cc/haru-26/main/deploy/ubuntu/setup.sh
+   sudo bash setup.sh
+   ```
+3. Windows의 **관리자 PowerShell**에서 `deploy\windows\connect-vm.ps1 -Ip <VM 주소>`를 실행합니다. 내부 루트 인증서를 등록(확인 창)하고 hosts 파일에 `haru.test`를 추가합니다.
+4. 브라우저를 다시 열고 `https://haru.test`에서 초대 코드로 가입합니다.
+5. 업데이트는 `main`에 병합한 뒤 VM에서 `sudo bash /opt/haru/deploy/ubuntu/update.sh`. 비밀번호 재설정은 `sudo -u haru bash -c 'set -a; . /etc/haru/haru.env; node /opt/haru/db/reset-password.js 아이디'`.
+
+VM의 IP가 바뀌면 `connect-vm.ps1`을 새 IP로 다시 실행합니다. Firefox는 Windows 인증서 저장소를 쓰지 않으므로 Chrome·Edge를 씁니다. 휴대폰 접속이 필요해지면 브리지 네트워크나 Tailscale을 검토합니다.
+
+## Vercel·Neon 설정 `보류`
 
 2026-12-19 결정: Cloudflare Workers의 `workers.dev` 하위 도메인 등록이 계속 막혀 Vercel로 바꿨습니다. 처음 한 번만 하며, 계정 만들기와 비밀 값 입력은 사용자가 직접 합니다.
 

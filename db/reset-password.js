@@ -2,7 +2,7 @@
 //   DATABASE_URL=... node db/reset-password.js 아이디
 // 새 비밀번호는 실행 중에 묻습니다(명령 기록에 남지 않게). 앱에서 로그인한 뒤 내 정보 → 비밀번호 변경으로 다시 바꾸게 합니다.
 import { createInterface } from 'node:readline/promises'
-import { Pool } from '@neondatabase/serverless'
+import { openPool } from './pool.js'
 import { normalizeName, passwordProblem } from '../server/src/auth.js'
 
 const url = process.env.DATABASE_URL, username = normalizeName(process.argv[2])
@@ -13,7 +13,7 @@ rl.close()
 const problem = passwordProblem(password, username)
 if (problem) { console.error(problem); process.exit(1) }
 
-const pool = new Pool({ connectionString: url })
+const pool = await openPool(url)
 try {
   const { rows } = await pool.query("UPDATE app_users SET password_hash = crypt($2, gen_salt('bf', 10)) WHERE username = $1 RETURNING id", [username, password])
   if (!rows.length) { console.error('없는 아이디예요.'); process.exitCode = 1 }

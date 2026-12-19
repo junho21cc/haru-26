@@ -2,6 +2,12 @@
 
 최근 변경을 위에 적습니다. 사용자에게 보이는 변화, 데이터 형식, 배포와 설계 결정을 기록합니다.
 
+## 2026-12-19 · 우분투 VM 배포
+
+- 사용자 결정으로 VMware 우분투 VM에 앱 서버와 PostgreSQL을 함께 설치하는 방식으로 바꿨습니다. 기록은 내 PC 밖으로 나가지 않고, 이 PC의 브라우저에서 `https://haru.test`로 접속합니다.
+- `server/node.js`(운영 서버), 일반 PostgreSQL 연결(`pg`), `deploy/ubuntu/setup.sh`(한 번에 설치), `update.sh`, 매일 DB 백업, `deploy/windows/connect-vm.ps1`(인증서·hosts 설정)을 추가했습니다.
+- 마이그레이션·비밀번호 재설정 스크립트가 Neon과 로컬 PostgreSQL을 모두 지원합니다.
+
 ## 2026-12-19 · 배포 방식 변경
 
 - Cloudflare Workers의 하위 도메인 등록이 막혀 Vercel(무료 Hobby) + Neon으로 배포하도록 바꿨습니다. `api/index.js`가 Vercel 함수 진입점이고, 서버 코드는 `api/`에서 `server/`로 옮겼습니다.
