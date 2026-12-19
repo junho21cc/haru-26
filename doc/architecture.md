@@ -85,7 +85,7 @@ flowchart LR
 
 ## 4. 호스팅과 주소 `결정 D1`
 
-**2026-12-17 결정: A안(한 주소에서 화면과 API).** 처음에는 Cloudflare Workers(`wrangler.toml`, `server/src/worker.js`)로 준비했고, **2026-12-19 Vercel로 바꿨습니다**(`vercel.json`이 `web/`을 정적 파일로, `/api/v1/*`를 `api/index.js` 함수로 보냄). Workers의 하위 도메인 등록이 막혔고, Vercel은 GitHub 계정으로 가입해 저장소를 연결하면 `main` 병합마다 자동 배포됩니다. 둘 다 같은 `server/src/app.js`를 씁니다. 기존 Pages 주소는 백업·새 주소 안내용으로 당분간 유지합니다.
+**2026-12-17 결정: A안(한 주소에서 화면과 API).** 처음에는 Cloudflare Workers(`wrangler.toml`, `server/src/worker.js`)로 준비했고, **2026-12-19 Vercel로 바꿨습니다**(`vercel.json`이 `web/`을 정적 파일로, `/api/v1/*`를 `api/index.js` 함수로 보냄). Workers의 하위 도메인 등록이 막혔고, Vercel은 GitHub 계정으로 가입해 저장소를 연결하면 `main` 병합마다 자동 배포됩니다. 둘 다 같은 `server/src/app.js`를 씁니다. **같은 날 다시 바꿔 내 PC의 VMware 우분투 VM에 앱 서버(`server/node.js`)와 PostgreSQL을 함께 둡니다**([배포](deployment.md#우분투-vmvmware-설치-스크립트-준비됨)). Vercel·Workers 설정은 보류로 남깁니다. 기존 Pages 주소는 백업·새 주소 안내용으로 당분간 유지합니다.
 
 MVP까지는 GitHub Pages를 그대로 씁니다. 로그인을 넣을 때는 다음 제약이 있습니다.
 

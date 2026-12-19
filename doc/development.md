@@ -45,6 +45,7 @@ npm test
 - 테스트에는 `test/fixtures.js`의 가상 기록만 쓰고 실제 백업은 커밋하지 않습니다.
 - ES 모듈은 `file://`에서 열리지 않으므로 화면 확인은 위의 로컬 서버를 사용합니다.
 - `test/api.test.js`, `test/sync.test.js`: PGlite(WASM PostgreSQL)에 `db/001_init.sql`을 적용하고 로그인, 계정 분리, RLS, 동기화 충돌, 두 기기 흐름을 확인
+- `test/node-server.test.js`: PGlite를 PostgreSQL 서버처럼 띄워(pglite-socket) 마이그레이션 스크립트와 `server/node.js`를 실제 통신(pg 드라이버)으로 확인
 - 화면 흐름 자동 테스트(Playwright)는 아직 없습니다.
 
 ## 서버와 동기화
@@ -57,7 +58,9 @@ node server/dev.js 8096
 
 | 위치 | 내용 |
 | --- | --- |
-| `api/index.js`, `vercel.json` | Vercel 함수 진입점과 배포 설정 |
+| `server/node.js`, `server/http.js` | 우분투 VM 운영 서버(로컬 PostgreSQL), Node 서버 공통 처리 |
+| `deploy/ubuntu/`, `deploy/windows/` | VM 설치·업데이트·백업 스크립트, Windows 접속 설정 |
+| `api/index.js`, `vercel.json` | Vercel 함수 진입점과 배포 설정(보류) |
 | `server/src/worker.js` | Cloudflare Workers 진입점(보류) |
 | `server/src/app.js` | 경로, Origin 검사, 동의 확인 |
 | `server/src/auth.js` | 가입·로그인, 비밀번호 확인, 시도 한도, 세션 쿠키 |

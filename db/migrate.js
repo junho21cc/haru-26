@@ -2,11 +2,11 @@
 //   DATABASE_URL=... node db/migrate.js
 // 운영 DB에는 개발 브랜치에서 확인한 뒤 승인받고 적용합니다(architecture.md 8절).
 import { readdirSync, readFileSync } from 'node:fs'
-import { Pool } from '@neondatabase/serverless'
+import { openPool } from './pool.js'
 
 const url = process.env.DATABASE_URL
 if (!url) { console.error('DATABASE_URL이 필요해요.'); process.exit(1) }
-const pool = new Pool({ connectionString: url })
+const pool = await openPool(url)
 const c = await pool.connect()
 try {
   await c.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())')

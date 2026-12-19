@@ -1,0 +1,18 @@
+# HTTPS 앞단. setup.sh가 도메인을 바꿔 /etc/caddy/Caddyfile로 복사합니다.
+# tls internal: Caddy가 만든 내부 인증 기관으로 인증서를 발급합니다. Windows에 루트 인증서를 한 번 등록해야 합니다.
+haru.test {
+	tls internal
+	encode gzip
+	reverse_proxy 127.0.0.1:3000
+}
+
+# 80번: 루트 인증서 내려받기(http://VM주소/haru-root.crt), 나머지는 HTTPS로 보냄
+http:// {
+	handle /haru-root.crt {
+		root * /etc/haru/public
+		file_server
+	}
+	handle {
+		redir https://haru.test{uri}
+	}
+}
