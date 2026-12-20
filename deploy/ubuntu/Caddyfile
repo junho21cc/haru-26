@@ -9,7 +9,7 @@ haru.test {
 # 80번: 루트 인증서 내려받기(http://VM주소/haru-root.crt), 나머지는 HTTPS로 보냄
 http:// {
 	handle /haru-root.crt {
-		root * /etc/haru/public
+		root * /srv/haru-public
 		file_server
 	}
 	handle {
