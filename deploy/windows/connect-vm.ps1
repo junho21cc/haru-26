@@ -22,7 +22,21 @@ Write-Host '2/3 hosts 파일'
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 $lines = @(Get-Content $hosts -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch ("\s" + [regex]::Escape($Domain) + "(\s|$)") })
 $lines += "$Ip $Domain"
-Set-Content -Path $hosts -Value $lines -Encoding ascii
+# 백신·광고 차단 프로그램(AdGuard 등)이 hosts를 잠깐 잡고 있으면 쓰기가 실패하므로 몇 번 다시 시도합니다.
+$written = $false
+for ($i = 1; $i -le 10 -and -not $written; $i++) {
+  try {
+    [IO.File]::WriteAllText($hosts, (($lines -join "`r`n") + "`r`n"), [Text.Encoding]::ASCII)
+    $written = $true
+  } catch {
+    Start-Sleep -Milliseconds 500
+  }
+}
+if (-not $written) {
+  Write-Host '  hosts 파일을 쓸 수 없어요. AdGuard 같은 프로그램이 hosts를 보호하고 있을 수 있어요.' -ForegroundColor Yellow
+  Write-Host "  메모장(관리자)으로 $hosts 를 열어 맨 아래에 다음 한 줄을 추가하세요: $Ip $Domain"
+  exit 1
+}
 ipconfig /flushdns | Out-Null
 Write-Host "  추가: $Ip $Domain"
 

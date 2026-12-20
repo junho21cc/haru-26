@@ -110,13 +110,13 @@ for i in $(seq 1 20); do curl -fsS http://127.0.0.1:3000/api/v1/health >/dev/nul
 curl -fsS http://127.0.0.1:3000/api/v1/health && echo || { echo "앱 서버가 응답하지 않아요: journalctl -u haru -n 50"; exit 1; }
 
 say "7/8 HTTPS(Caddy, 주소 https://$DOMAIN)"
-install -d -m 755 /etc/haru/public
+install -d -m 755 /srv/haru-public  # /etc/haru(750)는 caddy가 못 들어가므로 공개 파일은 따로 둠
 sed "s/haru\.test/${DOMAIN}/g" "$APP/deploy/ubuntu/Caddyfile" > /etc/caddy/Caddyfile
 systemctl enable caddy >/dev/null 2>&1
 systemctl restart caddy
 ROOT_CRT=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
 for i in $(seq 1 30); do [ -f "$ROOT_CRT" ] && break; curl -sk "https://127.0.0.1/" -H "Host: $DOMAIN" >/dev/null 2>&1 || true; sleep 1; done
-if [ -f "$ROOT_CRT" ]; then install -m 644 "$ROOT_CRT" /etc/haru/public/haru-root.crt; else echo "루트 인증서를 아직 못 찾았어요. 잠시 뒤 setup.sh를 다시 실행하세요."; fi
+if [ -f "$ROOT_CRT" ]; then install -m 644 "$ROOT_CRT" /srv/haru-public/haru-root.crt; else echo "루트 인증서를 아직 못 찾았어요. 잠시 뒤 setup.sh를 다시 실행하세요."; fi
 
 say "8/8 완료"
 IP="$(hostname -I | awk '{print $1}')"
