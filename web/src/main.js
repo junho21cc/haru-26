@@ -21,6 +21,9 @@ import * as WV from './ui/workout-view.js'
 import * as FV from './ui/food-view.js'
 import { MEALS, MAX_SETS, copyMeals, mealState } from './domain/log.js'
 import * as FA from './actions/food.js'
+import * as LA from './actions/ledger.js'
+import * as MV from './ui/money-view.js'
+import { allocateDraft, draftOf, emptyDraft, lineGap, txnFromDraft } from './domain/ledger.js'
 import { NUTRIENTS } from './domain/food.js'
 
 const $ = s => document.querySelector(s)
@@ -161,6 +164,9 @@ const invalid = (el, k) => el.type == 'number' && (+el.value < 0 || k == 'sleep'
 document.addEventListener('input', e => {
   const el = e.target, k = el.dataset.k
   if (el.dataset.dk !== undefined && el.type !== 'checkbox' && el.tagName !== 'SELECT') return setDraft(el, false)
+  if (el.dataset.tx) { S.txnDraft[el.dataset.tx] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
+  if (el.dataset.line !== undefined) { S.txnDraft.lines[+el.dataset.line][el.dataset.lk] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
+  if (el.dataset.acc || el.dataset.cat) return
   if (el.id === 'food-q') { S.foodQuery = el.value; $('#food-results').innerHTML = FV.foodResults(); return }
   if (!k) return
   if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
@@ -242,6 +248,24 @@ document.addEventListener('click', e => {
     'meal-remove': () => { const m = S.items[el.dataset.key]; if (m && confirm(`'${m.name}'을(를) 지울까요?`)) { FA.removeMeal(el.dataset.key); renderKeep() } },
     'food-remove': () => { const list = (S.d.foods || []).filter((_, n) => n !== +el.dataset.n); setDay('foods', list.length ? list : ''); renderKeep() },
     'copy-meals': () => copyFrom(+el.dataset.back),
+    'tx-type': () => { const d = S.txnDraft, flow = t => (t === 'income' ? 'income' : 'expense'); if (flow(d.type) !== flow(el.dataset.type)) { d.cat = ''; d.lines.forEach(l => (l.cat = '')) } d.type = el.dataset.type; refreshTxnForm() },
+    'tx-split': () => { const d = S.txnDraft; d.split = true; d.lines[0].cat ||= d.cat; if (!d.lines[0].amount && !d.lines[0].list) d.lines[0].amount = d.amount; refreshTxnForm() },
+    'tx-unsplit': () => { S.txnDraft.split = false; refreshTxnForm() },
+    'tx-line-add': () => { if (S.txnDraft.lines.length < 50) S.txnDraft.lines.push({ name: '', cat: S.txnDraft.cat, list: '', amount: '' }); refreshTxnForm() },
+    'tx-line-del': () => { S.txnDraft.lines.pop(); refreshTxnForm() },
+    'tx-allocate': () => { S.txnDraft = allocateDraft(S.txnDraft); refreshTxnForm() },
+    'tx-gap-last': () => { const d = S.txnDraft, g = lineGap(txnFromDraft(d)), rows = d.lines.filter(l => l.amount !== '' || l.list !== ''), last = rows.at(-1); if (last) { last.amount = String((+last.amount || +last.list || 0) + g); refreshTxnForm() } },
+    'tx-save': () => { const key = LA.saveDraft(S.txnEdit, S.txnDraft); if (!key) return; toast(S.txnEdit ? '거래를 고쳤어요.' : '거래를 저장했어요.'); S.txnEdit = null; S.txnDraft = emptyDraft(dates[S.i]); renderKeep() },
+    'tx-cancel': () => { S.txnEdit = null; S.txnDraft = emptyDraft(dates[S.i]); renderKeep() },
+    'tx-edit': () => { S.txnEdit = el.dataset.key; S.txnDraft = draftOf(S.items[el.dataset.key]); renderKeep(); $('#txn-form')?.scrollIntoView({ block: 'center' }) },
+    'tx-remove': () => { const t = S.items[el.dataset.key]; if (t && confirm(`${t.date} ${t.total.toLocaleString('ko-KR')}원 거래를 지울까요?`)) { LA.removeTxn(el.dataset.key); if (S.txnEdit === el.dataset.key) { S.txnEdit = null; S.txnDraft = null } renderKeep() } },
+    'ledger-migrate': () => { if (!confirm('옛 하루 합계를 거래로 옮길까요? 원래 기록은 지우지 않아요.')) return; const n = LA.migrateLegacy(); toast(`${n}건을 거래로 옮겼어요.`); renderKeep() },
+    'acc-add': () => { if (LA.addAccount($('#acc-name').value, $('#acc-kind').value)) renderKeep() },
+    'acc-hide': () => { if (confirm('이 계좌를 숨길까요? 지난 거래는 그대로예요.')) { LA.hideAccount(el.dataset.key); renderKeep() } },
+    'cat-add': () => { const p = $('#cat-parent').value; if (LA.addCategory($('#cat-name').value, p === 'in' ? '' : p, p === 'in' ? 'income' : 'expense')) renderKeep() },
+    'cat-up': () => { LA.moveCategory(el.dataset.key, -1); renderKeep() },
+    'cat-down': () => { LA.moveCategory(el.dataset.key, 1); renderKeep() },
+    'cat-hide': () => { const c = LA.cats().find(x => x.key === el.dataset.key); if (c) { LA.hideCategory(c.key, !c.hidden); renderKeep() } },
     period: () => { S.period = el.dataset.kind; render() },
     'auth-mode': () => { S.auth.mode = S.auth.mode === 'signup' ? 'login' : 'signup'; render() },
     'auth-retry': checkServer,
@@ -266,6 +290,11 @@ document.addEventListener('submit', e => {
 document.addEventListener('change', e => {
   const el = e.target
   switch (el.dataset.action) {
+    case undefined:
+      if (el.dataset.acc) { LA.setOpening(el.dataset.acc, el.value); renderKeep(); break }
+      if (el.dataset.cat) { LA.renameCategory(el.dataset.cat, el.value); renderKeep(); break }
+      if (el.dataset.dk !== undefined && (el.type === 'checkbox' || el.tagName === 'SELECT')) setDraft(el, true)
+      break
     case 'pick-date': if (dates.includes(el.value)) go(S.tab, dates.indexOf(el.value)); break
     case 'extra': setDay('extra', el.value); $('#optionbody').innerHTML = V.optionBody(); break
     case 'family-month': go(5, dates.findIndex((d, j) => mon(j) == +el.value)); break
@@ -349,6 +378,9 @@ function addFood() {
   if ($('#fsave').checked && !FA.saveTyped(f)) return
   pushFood(f)
 }
+
+/** 거래 입력 칸만 다시 그립니다(입력 중인 다른 칸을 잃지 않게). */
+function refreshTxnForm() { $('#txn-form').innerHTML = MV.txnForm() }
 
 /** 식품 편집 칸을 읽어 저장합니다. */
 function saveFoodForm() {
