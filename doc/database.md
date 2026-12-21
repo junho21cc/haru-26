@@ -372,6 +372,309 @@ erDiagram
 
 기존 앱의 지원금 수령·사용액은 이전할 때 보존해야 합니다. `expenses`와 의미가 다르므로 `support_entries(user_id, entry_date, received_krw, used_krw, memo)`로 나눕니다. 준비운동·기상 같은 하루 체크 항목은 `checklist_entries(user_id, entry_date, item_key, checked)`, 가족 요약의 다음 계획은 `monthly_notes(user_id, month, text)`에 둡니다.
 
+### 2027 재설계에서 더한 영역 `설계`
+
+통합 지시서(2026-12-21)로 운동 환경, 식품 상세, 지출·예산, 재고를 더합니다. **위 그림의 `budgets`, `expenses`, `shopping_items`는 아래 모델로 대체**하고, `foods`는 아래 `foods`·`food_nutrients`·`food_units`로 나눕니다. 저장 방식은 [architecture.md 9절](architecture.md#9-목표-구조-2027-재설계-설계--결정-d6)의 결정 D6을 따릅니다(권장안: 아래 표를 같은 필드의 엔티티 문서로 저장).
+
+#### 운동 환경과 기구
+
+```mermaid
+erDiagram
+  equipment ||--o{ environment_equipment : listed
+  exercise_environments ||--o{ environment_equipment : has
+  exercises ||--o{ exercise_equipment_slots : requires
+  exercise_equipment_slots ||--|{ exercise_equipment : options
+  equipment ||--o{ exercise_equipment : used_by
+  exercises ||--o{ exercise_alternatives : from
+  users ||--o{ exercise_environments : owns
+
+  equipment {
+    text id PK "dumbbell 등 고정 ID"
+    text name_ko
+    text name_en
+    text category "free_weight·machine·support·cardio·household"
+    boolean facility "풀업바처럼 설치 시설"
+    text purpose
+    text_array areas
+    text how_to
+    text cautions
+    text image_ref "직접 그린 SVG 또는 라이선스 확인된 자료"
+  }
+  exercise_environments {
+    uuid id PK
+    uuid user_id FK
+    text name
+    text place "gym·home·outdoor·other·사용자 값"
+    text mode "bodyweight·equipment·mixed"
+    integer minutes
+    jsonb weight_range "기구별 최소·최대 kg"
+    text space_note
+    text memo
+    timestamptz deleted_at
+  }
+  environment_equipment {
+    uuid environment_id PK
+    text equipment_id PK
+    text state "available·wanted·excluded"
+  }
+  exercise_equipment_slots {
+    text exercise_id PK
+    integer slot_no PK "칸끼리는 AND"
+  }
+  exercise_equipment {
+    text exercise_id PK
+    integer slot_no PK
+    text equipment_id PK "칸 안에서는 OR"
+    boolean is_primary
+  }
+  exercise_alternatives {
+    text exercise_id PK
+    text alternative_id PK
+    text reason "easier·harder·no_equipment"
+  }
+```
+
+- 선택 기구는 `exercise_equipment`에 `slot_no = 0`으로 둡니다(필수 아님).
+- 맨몸 운동은 칸이 없고, 풀업바처럼 `facility = true`인 기구만 필요한 운동은 "시설 필요 맨몸"으로 따로 분류합니다.
+- 카탈로그(`equipment`, `exercises`와 관계)는 사용자 데이터가 아니라 앱과 함께 배포하는 기준 자료입니다. 결정 D10.
+
+#### 식품과 레시피
+
+```mermaid
+erDiagram
+  foods ||--o{ food_nutrients : has
+  foods ||--o{ food_units : measured_in
+  foods ||--o{ recipe_ingredients : used_in
+  recipes ||--|{ recipe_ingredients : contains
+  foods ||--o{ food_intakes : eaten
+  recipes |o--o{ food_intakes : eaten
+  meal_logs ||--o{ food_intakes : contains
+
+  foods {
+    uuid id PK
+    uuid owner_user_id FK "null이면 공용 캐시"
+    text source "user·mfds·barcode"
+    text source_code
+    date source_date "데이터 기준일"
+    text name
+    text brand
+    text maker
+    text category
+    text barcode
+    numeric basis_amount "영양 기준량"
+    text basis_unit "g 또는 ml"
+    numeric serving_amount
+    numeric package_amount
+    text_array allergens
+    text storage
+  }
+  food_nutrients {
+    uuid food_id PK
+    text nutrient PK "kcal·carb_g·protein_g·fat_g·sugar_g·sat_fat_g·trans_fat_g·fiber_g·sodium_mg·chol_mg·ca_mg·fe_mg·k_mg 등"
+    numeric amount "행이 없으면 미입력, 0이면 실제 0"
+  }
+  food_units {
+    uuid food_id PK
+    text unit PK "개·봉지·스쿱 등"
+    numeric grams "1단위의 g. ml 식품은 ml"
+  }
+  recipes {
+    uuid id PK
+    uuid user_id FK
+    text name
+    numeric raw_weight_g
+    numeric cooked_weight_g
+    numeric servings
+    integer minutes
+    text steps
+  }
+  recipe_ingredients {
+    uuid recipe_id PK
+    integer line_no PK
+    uuid food_id FK
+    numeric amount
+    text unit
+  }
+  food_intakes {
+    uuid id PK
+    uuid meal_log_id FK
+    uuid food_id FK "외식처럼 식품이 없으면 null"
+    uuid recipe_id FK
+    numeric amount
+    text unit
+    jsonb nutrients_snapshot "기록할 때 복사"
+    integer cost_krw "섭취 원가, 계산값 복사"
+    text cost_kind "actual·estimated·unknown"
+  }
+```
+
+- 영양 계산: `실제 섭취량(g) × 기준 영양값 ÷ 기준량`. 단위 → g 변환은 `food_units`에서만 찾고, g와 ml는 밀도 정보 없이 서로 바꾸지 않습니다([food-database.md](food-database.md)).
+- 미입력과 0을 구분하려고 영양소를 행(또는 키)으로 두고 "없음"을 표현합니다.
+
+#### 지출과 예산
+
+```mermaid
+erDiagram
+  users ||--o{ accounts : owns
+  users ||--o{ categories : defines
+  accounts ||--o{ transactions : records
+  transactions ||--|{ transaction_items : split_into
+  categories ||--o{ transaction_items : classifies
+  stores |o--o{ transactions : at
+  users ||--o{ budgets : sets
+  categories |o--o{ budgets : limits
+  users ||--o{ recurring_transactions : schedules
+  transaction_items |o--o{ price_history : observed
+
+  accounts {
+    uuid id PK
+    uuid user_id FK
+    text name "현금·카드·계좌"
+    text kind "cash·card·bank·support"
+  }
+  categories {
+    uuid id PK
+    uuid user_id FK
+    uuid parent_id FK "null이면 대분류"
+    text name
+    text flow "expense·income"
+    boolean fixed "고정비"
+    integer sort_order
+  }
+  transactions {
+    uuid id PK
+    uuid user_id FK
+    uuid account_id FK
+    text type "expense·income·transfer·refund"
+    uuid transfer_account_id FK "이체 상대"
+    uuid refund_of FK
+    date paid_on
+    time paid_at
+    uuid store_id FK
+    bigint total_krw "실제 결제액"
+    bigint discount_krw
+    bigint shipping_krw
+    text method
+    uuid recurring_id FK
+    text memo
+    text receipt_ref
+    text status "planned·paid"
+  }
+  transaction_items {
+    uuid id PK
+    uuid transaction_id FK
+    integer line_no
+    uuid category_id FK
+    text name
+    uuid food_id FK "식재료면"
+    numeric quantity
+    text unit
+    bigint list_price_krw
+    bigint amount_krw "할인·배송비 배분 후 금액"
+    boolean to_inventory
+  }
+  budgets {
+    uuid id PK
+    uuid user_id FK
+    text period "day·week·month·plan·custom"
+    date starts_on
+    date ends_on
+    uuid category_id FK "null이면 전체"
+    bigint amount_krw
+  }
+  recurring_transactions {
+    uuid id PK
+    uuid user_id FK
+    text rule "매월 n일 등"
+    bigint amount_krw
+    uuid category_id FK
+    date next_on
+    boolean active
+  }
+  stores {
+    uuid id PK
+    uuid user_id FK
+    text name
+  }
+  price_history {
+    uuid id PK
+    uuid food_id FK
+    uuid store_id FK
+    date observed_on
+    numeric unit_price_krw "기준 단위당"
+    uuid transaction_item_id FK
+  }
+```
+
+- 금액은 **원 단위 정수**(`bigint`)입니다. 소수 원가(개당 1,291.25원 등)는 `numeric(14,4)`로 계산하고 화면에서 반올림합니다.
+- `Σ transaction_items.amount_krw = transactions.total_krw`를 저장할 때 검사합니다. 할인·배송비 배분은 [expense.md](expense.md#할인과-배송비-배분).
+- 이체(`transfer`)와 지원금 이동은 지출·수입 합계에서 빠집니다.
+
+#### 재고와 장보기
+
+```mermaid
+erDiagram
+  foods ||--o{ inventory_batches : stocked
+  transaction_items |o--o{ inventory_batches : bought_as
+  storage_locations ||--o{ inventory_batches : stored_in
+  inventory_batches ||--o{ stock_movements : changes
+  food_intakes |o--o{ stock_movements : consumes
+  users ||--o{ shopping_lists : plans
+  shopping_lists ||--o{ shopping_list_items : contains
+  foods ||--o{ shopping_list_items : needed
+
+  inventory_batches {
+    uuid id PK
+    uuid user_id FK
+    uuid food_id FK
+    uuid transaction_item_id FK "구매 기록이 없으면 null"
+    numeric initial_qty "기준 단위(g·ml·개)"
+    text unit
+    numeric unit_cost_krw "numeric(14,4), 모르면 null"
+    text cost_kind "actual·estimated·unknown"
+    date bought_on
+    date opened_on
+    date expires_on
+    uuid location_id FK
+    numeric min_qty
+  }
+  stock_movements {
+    uuid id PK "결정적 ID 허용"
+    uuid batch_id FK
+    timestamptz at
+    numeric delta "구매 +, 섭취·폐기 -"
+    text reason "purchase·consume·discard·return·lost·count·adjust·shared"
+    uuid food_intake_id FK
+    uuid reverses FK "취소한 변동"
+  }
+  storage_locations {
+    uuid id PK
+    uuid user_id FK
+    text name "냉장·냉동·상온"
+  }
+  shopping_lists {
+    uuid id PK
+    uuid user_id FK
+    date from_on
+    date to_on
+    text status "draft·shopping·done"
+  }
+  shopping_list_items {
+    uuid id PK
+    uuid list_id FK
+    uuid food_id FK
+    numeric need_qty
+    numeric have_qty
+    numeric buy_packages
+    bigint expected_krw
+    boolean checked
+    uuid transaction_item_id FK "실제 구매 확정 시"
+  }
+```
+
+- 남은 수량 `= initial_qty + Σ delta`(구매 변동을 따로 두면 `Σ delta`). 저장하지 않고 계산합니다([inventory.md](inventory.md)).
+- 섭취 원가 `= Σ(차감 수량 × 배치 단가)`. 결제 금액은 가계부에, 섭취 원가는 식단 비용에만 합산합니다.
+
 ## 3. 주요 제약
 
 | 대상 | 제약 |
@@ -384,7 +687,11 @@ erDiagram
 | `body_measurements` | 체중 > 0, 체지방률 0~100, 체지방량 ≤ 체중, 출처는 `measured` 또는 `derived` |
 | `daily_logs` | 하루 하나, 수면 0~24, 컨디션·피로도 1~5 |
 | `foods` | 공용은 `(source, source_code)` 유일. 개인 음식은 소유자만 참조 |
-| 금액 | 원 단위 정수, 0 이상 |
+| 금액 | 원 단위 정수, 0 이상(환불·취소는 `type`으로 구분하고 금액은 양수). 단가·원가는 `numeric(14,4)` |
+| `transaction_items` | 합계가 거래의 `total_krw`와 같음. 수량 > 0 |
+| `stock_movements` | 같은 `id`는 한 번만. 취소 변동은 원래 변동의 부호 반대·같은 크기 |
+| `food_nutrients` | 값 0 이상. 행이 없으면 미입력 |
+| `inventory_batches` | `initial_qty > 0`, `expires_on >= bought_on`은 경고만(입력 실수 허용) |
 
 숫자는 저장소 보호를 위한 넓은 범위만 DB에서 막습니다. 추천 안전 한도는 [recommendation.md](recommendation.md)의 규칙에서 다룹니다.
 
