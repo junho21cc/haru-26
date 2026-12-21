@@ -25,6 +25,7 @@ import * as LA from './actions/ledger.js'
 import * as BA from './actions/budget.js'
 import * as IA from './actions/inventory.js'
 import * as MA from './actions/meals.js'
+import * as SA from './actions/shopping.js'
 import { rangeOf } from './domain/budget.js'
 import { P } from './data/plan-2027.js'
 import * as MV from './ui/money-view.js'
@@ -171,7 +172,7 @@ document.addEventListener('input', e => {
   if (el.dataset.dk !== undefined && el.type !== 'checkbox' && el.tagName !== 'SELECT') return setDraft(el, false)
   if (el.dataset.tx) { S.txnDraft[el.dataset.tx] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
   if (el.dataset.line !== undefined) { S.txnDraft.lines[+el.dataset.line][el.dataset.lk] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
-  if (el.dataset.acc || el.dataset.cat || el.dataset.loc || el.dataset.inv || el.id?.startsWith('inv-') || el.dataset.slot || el.dataset.slotToggle || ['food-slot', 'slot-name'].includes(el.id) || el.id?.startsWith('dt-')) return
+  if (el.dataset.acc || el.dataset.cat || el.dataset.loc || el.dataset.inv || el.id?.startsWith('inv-') || el.dataset.slot || el.dataset.slotToggle || ['food-slot', 'slot-name'].includes(el.id) || el.id?.startsWith('dt-') || el.dataset.shPacks || el.dataset.shCheck || el.dataset.f || el.id?.startsWith('sh')) return
   if (el.id === 'food-q') { S.foodQuery = el.value; $('#food-results').innerHTML = FV.foodResults(); $('#public-foods').innerHTML = FV.publicResults(); return }
   if (!k) return
   if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
@@ -283,6 +284,15 @@ document.addEventListener('click', e => {
     'inv-undo': () => { if (confirm('이 기록을 되돌릴까요? 수량이 다시 늘어나요.')) { IA.undoMove(el.dataset.key); renderKeep() } },
     'loc-add': () => { if (IA.addLocation($('#loc-name').value)) renderKeep() },
     slot: () => MA.setSlot(el.dataset.id, el.dataset.v),
+    'sh-make': () => { if (SA.makeList($('#sh-from').value, $('#sh-to').value)) renderKeep() },
+    'sh-add': () => { if (SA.addItem(el.dataset.key, $('#sh-new-' + CSS.escape(el.dataset.key)).value)) renderKeep() },
+    'sh-remove': () => { SA.removeItem(el.dataset.key); renderKeep() },
+    'sh-remove-list': () => { if (confirm('이 장보기 목록을 지울까요? 이미 만든 거래와 재고는 그대로예요.')) { SA.removeList(el.dataset.key); renderKeep() } },
+    'sh-checkout': () => { S.shopCheckout = el.dataset.key || null; renderKeep() },
+    'sh-done': () => {
+      const rows = [...document.querySelectorAll('[data-shc]')].map(box => { const f = n => box.querySelector(`[data-f="${n}"]`).value.trim(); return { item: S.items[box.dataset.shc], qty: Number(f('qty')) || 0, unit: f('unit') || '개', amount: f('amount') === '' ? 0 : Number(f('amount')) } }).filter(r => r.item)
+      if (SA.complete(el.dataset.key, rows, { date: $('#shc-date').value, account: $('#shc-acc').value, store: $('#shc-store').value, location: $('#shc-loc').value })) { S.shopCheckout = null; renderKeep() }
+    },
     'slot-edit': () => { S.slotEdit = !S.slotEdit; renderKeep() },
     'slot-add': () => { if (MA.addSlot($('#slot-name').value)) renderKeep() },
     'slot-hide': () => { MA.hideSlot(el.dataset.id); renderKeep() },
@@ -333,6 +343,8 @@ document.addEventListener('change', e => {
       if (el.id === 'food-slot') { S.foodSlot = el.value; break }
       if (el.id === 'dt-food') { S.dietFood = el.value; renderKeep(); break }
       if (el.id === 'dt-slot') { S.dietSlot = el.value; break }
+      if (el.dataset.shPacks) { SA.setPacks(el.dataset.shPacks, el.value); renderKeep(); break }
+      if (el.dataset.shCheck) { SA.toggle(el.dataset.shCheck, el.checked); renderKeep(); break }
       if (el.dataset.dk !== undefined && (el.type === 'checkbox' || el.tagName === 'SELECT')) setDraft(el, true)
       break
     case 'pick-date': if (dates.includes(el.value)) go(S.tab, dates.indexOf(el.value)); break

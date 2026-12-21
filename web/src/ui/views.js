@@ -17,6 +17,7 @@ import { currentTarget } from '../domain/profile.js'
 import { money, totals, monthTotals } from './money-view.js'
 import { byParent, balances, catLabel } from '../domain/ledger.js'
 import { txns, cats, accs } from '../actions/ledger.js'
+import { shopping } from './shopping-view.js'
 
 /** 출석: 완료나 일부 완료 */
 const done = j => ['done', 'partial'].includes(status(j))
@@ -121,8 +122,8 @@ export { totals }
 
 function cash() {
   const { w, i } = S, sh = P.shop[w]
-  const shop = sh ? `<h2>${w + 1}주차 장보기</h2><p>구매 예정 ${short(w * 7)} · ${sh[0]}원</p><div class=card>${P.items.map(([n, u, q, price], j) => +sh[j + 1] ? `<div class="line row"><div>${check('buy' + w + '-' + j, n, 'meta')}<small>${q}${u} × ${sh[j + 1]}</small></div><b>${won(num(price) * num(sh[j + 1]))}</b></div>` : '').join('')}</div><small>체크는 구매 확인용이에요. 실제 결제액은 위 기록하기에 입력하세요.</small>` : '<p class=muted>이 주에는 장보기 계획이 없어요. 장보기 목록은 기존 26주 계획에만 있어요.</p>'
-  return `${money()}${shop}${sync()}`
+  const shop = sh ? `<h2>${w + 1}주차 장보기 <small>기존 계획</small></h2><p>구매 예정 ${short(w * 7)} · ${sh[0]}원</p><div class=card>${P.items.map(([n, u, q, price], j) => +sh[j + 1] ? `<div class="line row"><div>${check('buy' + w + '-' + j, n, 'meta')}<small>${q}${u} × ${sh[j + 1]}</small></div><b>${won(num(price) * num(sh[j + 1]))}</b></div>` : '').join('')}</div><small>체크는 구매 확인용이에요. 실제 결제액은 위 기록하기에 입력하세요.</small>` : '<p class=muted>이 주에는 장보기 계획이 없어요. 장보기 목록은 기존 26주 계획에만 있어요.</p>'
+  return `${money()}${shopping()}${shop}${sync()}`
 }
 
 function stats() {
