@@ -5,6 +5,8 @@
 //   새 버전은 오늘 이후에만 시작하므로 지난 날짜의 목표는 바뀌지 않습니다.
 // 하루 = { type: 'strength' | 'cardio' | 'rest', title, items: [{ name, sets, reps }], cardio: { name, min } | null, legacy? }
 //   legacy는 기존 26주 계획의 날짜 위치로, 그날의 안내문을 그대로 보여 주는 데 씁니다.
+// 버전의 env는 추천할 때의 운동 환경 사본입니다. 프로필을 고치거나 지워도 그대로 남습니다.
+// 오늘만 바꾼 종목은 계획이 아니라 그날 기록의 swap{j}(종목 순서 j의 새 이름)에 둡니다. effective()가 합쳐 보여 줍니다.
 import { P } from '../data/plan-2027.js'
 import { addDays, daysBetween, weekday, WEEKDAYS } from './dates.js'
 import { byName } from './exercises.js'
@@ -166,7 +168,8 @@ export const editable = (date, today, records) => date >= today && !hasWorkoutRe
 /**
  * 바꾸기 목록을 적용한 새 버전. 바뀐 첫날부터 시작합니다.
  * 바꾸기 = { op: 'rest', date } | { op: 'swap', date, other } | { op: 'replace', date, index, name }
- * scope 'after'면 rest·replace를 그날 이후 같은 요일 전체에 적용합니다.
+ *        | { op: 'replaceAll', date, from, name }  그날부터 계획에 있는 from 종목을 모두 name으로
+ * scope 'after'면 rest·replace를 그날 이후 같은 요일 전체에 적용합니다. 기록한 날과 지난 날은 건너뜁니다.
  */
 export function applyEdits(versions, edits, { today, records, at = today }) {
   const dates = timeline(versions)
@@ -174,9 +177,10 @@ export function applyEdits(versions, edits, { today, records, at = today }) {
   const touched = new Set()
   const lock = d => { if (!editable(d, today, records)) throw new Error('locked:' + d) }
   for (const e of edits) {
-    const targets = e.op !== 'swap' && e.scope === 'after'
-      ? dates.filter(d => d >= e.date && weekday(d) === weekday(e.date) && editable(d, today, records)) : [e.date]
-    if (e.op === 'swap') { lock(e.date); lock(e.other) } else if (e.scope !== 'after') lock(e.date)
+    const targets = e.op === 'replaceAll' ? dates.filter(d => d >= e.date && editable(d, today, records))
+      : e.op !== 'swap' && e.scope === 'after'
+        ? dates.filter(d => d >= e.date && weekday(d) === weekday(e.date) && editable(d, today, records)) : [e.date]
+    if (e.op === 'swap') { lock(e.date); lock(e.other) } else if (e.scope !== 'after' && e.op !== 'replaceAll') lock(e.date)
     for (const d of targets) {
       const day = map.get(d)
       if (!day && e.op !== 'swap') continue
@@ -186,6 +190,14 @@ export function applyEdits(versions, edits, { today, records, at = today }) {
         const meta = byName(e.name)
         day.items[e.index] = { ...day.items[e.index], name: e.name, reps: meta?.reps || day.items[e.index].reps }
       }
+      if (e.op === 'replaceAll') {
+        const meta = byName(e.name)
+        // 이미 그 종목이 있는 날은 같은 종목이 두 번 들어가지 않게 그대로 둡니다.
+        if (day.items.some(it => it.name === e.name)) continue
+        let hit = false
+        day.items.forEach((it, j) => { if (it.name === e.from) { day.items[j] = { ...it, name: e.name, reps: meta?.reps || it.reps }; hit = true } })
+        if (!hit) continue
+      }
       if (e.op === 'swap') { const a = map.get(e.date); map.set(e.date, map.get(e.other)); map.set(e.other, a); touched.add(e.other) }
       touched.add(d)
     }
@@ -194,12 +206,26 @@ export function applyEdits(versions, edits, { today, records, at = today }) {
   const start = [...touched].sort()[0]
   const days = dates.filter(d => d >= start).map(d => map.get(d) || { type: 'rest', title: '휴식', items: [], cardio: null })
   const base = resolve(versions, start)?.version
-  return { v: nextV(versions), at, start, source: 'edit', name: base?.name || '내 계획', days }
+  return { v: nextV(versions), at, start, source: 'edit', name: base?.name || '내 계획', days, ...(base?.env ? { env: base.env } : {}) }
 }
 
 /** 새 계획을 시작일부터 적용하는 버전 */
 export const planVersion = (versions, draft, at, source) =>
-  ({ v: nextV(versions), at, start: draft.start, source, name: draft.name || '내 계획', days: expand(draft) })
+  ({ v: nextV(versions), at, start: draft.start, source, name: draft.name || '내 계획', days: expand(draft), ...(draft.env ? { env: draft.env } : {}) })
+
+// ---------- 오늘만 바꾸기 ----------
+
+/** 종목 j에 세트 값이나 완료가 기록됐는지. 기록이 있으면 그 종목은 바꾸지 않습니다. */
+export const itemHasRecord = (entry, j) => Object.entries(entry || {}).some(([k, v]) => new RegExp(`^(w|r|c)${j}\\d+$`).test(k) && v !== '' && v !== false)
+
+/** 그날 기록의 swap{j}를 반영한 하루. 바뀐 종목에는 원래 이름(orig)을 남깁니다. */
+export function effective(day, entry) {
+  if (!day || !entry || !day.items.some((_, j) => entry['swap' + j])) return day
+  return { ...day, items: day.items.map((it, j) => {
+    const to = entry['swap' + j]
+    return to && to !== it.name ? { ...it, name: to, reps: byName(to)?.reps || it.reps, orig: it.name } : it
+  }) }
+}
 
 const nextV = versions => Math.max(...versions.map(v => v.v)) + 1
 const clone = x => (x ? JSON.parse(JSON.stringify(x)) : x)

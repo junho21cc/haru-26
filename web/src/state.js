@@ -1,6 +1,6 @@
 // 화면이 함께 쓰는 상태. 저장은 main.js가 맡고, 화면 모듈은 읽기만 합니다.
 import { P } from './data/plan-2027.js'
-import { versionsOf, timeline, resolve, row, exRows, legacyDates } from './domain/plan.js'
+import { versionsOf, timeline, resolve, row, exRows, legacyDates, effective } from './domain/plan.js'
 
 export { P, legacyDates }
 /** 앱의 날짜 축. 계획 버전이 바뀌면 setPlans()가 내용을 바꿉니다(배열 자체는 그대로). */
@@ -19,6 +19,8 @@ export const S = {
   saveState: 'saved',
   // 계획 화면
   planMode: 'calendar', calMonth: '', pick: '', swapFrom: '', pending: [], scope: 'day', reco: null, draftPreview: false,
+  // 대체 운동 찾기: { j: 종목 순서, reason }
+  subst: null,
   // 통계 기간, 휴식 타이머
   period: 'month', custom: {}, timerEnd: 0,
   // 서버 동기화: available(이 주소에 API가 있는지, 확인 전 null), me(로그인 정보), status, lastSync
@@ -35,21 +37,27 @@ export function setPlans(stored) {
   S.versions = versionsOf(S.plans)
   dates.splice(0, dates.length, ...timeline(S.versions))
   for (const k of Object.keys(exByDate)) delete exByDate[k]
-  for (const d of dates) {
-    const day = resolve(S.versions, d)?.day
-    if (day?.items.length) exByDate[d] = day.items.map(i => i.name)
-  }
+  for (const d of dates) refreshEx(d)
 }
 
-/** 날짜의 계획 */
-export const dayOf = d => resolve(S.versions, d)?.day || null
+/** 날짜의 운동 이름 목록을 다시 만듭니다(오늘만 바꾼 종목 반영). */
+export function refreshEx(d) {
+  const day = dayOf(d)
+  if (day?.items.length) exByDate[d] = day.items.map(i => i.name)
+  else delete exByDate[d]
+}
+
+/** 날짜의 계획. 그날 기록에서 오늘만 바꾼 종목을 반영합니다. */
+export const dayOf = d => effective(resolve(S.versions, d)?.day, S.days[d]) || null
+/** 오늘만 바꾸기 전 원래 계획 */
+export const planOf = d => resolve(S.versions, d)?.day || null
 /** 통계·제안 계산에 넘기는 값 */
 export const ctx = () => ({ dates, dayOf, days: S.days, today: S.today })
 
 /** j번째 날의 기록. 없으면 빈 객체(저장하지 않음) */
 export const entry = j => S.days[dates[j]] || {}
 /** j번째 날의 계획. 계획이 없는 날이면 null */
-export const dayAt = j => resolve(S.versions, dates[j])?.day || null
+export const dayAt = j => dayOf(dates[j])
 /** j번째 날을 기존 화면이 읽는 행 형식으로 */
 export const rowAt = j => row(dayAt(j), dates[j], j)
 export const isWorkoutDay = j => ['strength', 'cardio'].includes(dayAt(j)?.type)

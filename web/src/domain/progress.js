@@ -9,7 +9,7 @@ import { MAX_SETS } from './log.js'
 export const RULES_VERSION = 'progress-v1'
 
 /** 기구별 최소 증량 단위(kg). 헬스장마다 다를 수 있어 기본값입니다. */
-export const STEP = { machine: 2.5, cable: 2.5, dumbbell: 2, bench: 2, band: 0, none: 0 }
+export const STEP = { leg_press: 2.5, leg_curl: 2.5, chest_press: 2.5, shoulder_press: 2.5, pec_deck: 2.5, lat_pulldown: 2.5, cable: 2.5, dumbbell: 2, kettlebell: 4, bench: 0, chair: 0, band: 0, none: 0 }
 
 export const repRange = reps => {
   const m = String(reps || '').match(/(\d+)\s*~\s*(\d+)/)

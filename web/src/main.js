@@ -1,5 +1,5 @@
 // 앱 시작, 저장, 이벤트 처리.
-import { S, dates, select, mon, setPlans, legacyDates } from './state.js'
+import { S, dates, select, mon, setPlans, legacyDates, refreshEx, planOf } from './state.js'
 import { kstDate, clampIndex } from './domain/dates.js'
 import { LEGACY_KEY, SCHEMA_VERSION, fromLegacy, toLegacy, toBackup, parseBackup } from './domain/migrate.js'
 import { openStore } from './storage/store.js'
@@ -9,7 +9,9 @@ import * as PL from './ui/plan-view.js'
 import * as Sync from './services/sync.js'
 import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
-import { planVersion, checkDraft } from './domain/plan.js'
+import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord } from './domain/plan.js'
+import { profilesOf, newProfile, PLACES } from './domain/equipment.js'
+import { josa } from './domain/text.js'
 import { evaluate } from './domain/profile.js'
 import { num, lastSets } from './domain/records.js'
 import { exByDate } from './state.js'
@@ -35,7 +37,7 @@ function setSaveState(state) {
 
 /** 서버가 있는 주소에서 로그인하지 않았으면 가입·로그인 화면만 보여 줍니다. GitHub Pages처럼 서버가 없는 주소는 지금처럼 열립니다. */
 function locked() {
-  const sv = S.server, st = S.syncState
+  const sv = S.server, st = S.syncState || {}
   if (sv.me) return false
   if (sv.available) return true
   return !!st.apiSeen && !st.owner && (sv.available === null || sv.offline)
@@ -56,6 +58,7 @@ function render() {
 
 function go(tab, day = S.i) {
   S.health = false
+  S.subst = null
   S.tab = tab
   S.i = Math.max(0, Math.min(dates.length - 1, day))
   render()
@@ -153,6 +156,7 @@ document.addEventListener('input', e => {
   if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
   const v = el.type == 'checkbox' ? el.checked : el.value
   const owner = el.dataset.owner
+  if (owner == 'envp') { setProfile(k, v); if (el.type != 'text' && el.type != 'number') render(); return }
   if (GROUPS.includes(owner)) setGroup(owner, k, v)
   else owner == 'meta' ? setMeta(k, v) : setDay(k, v)
   // 직접 입력칸은 결과 카드 안에 있어서, 다시 그리면 입력 중인 칸을 잃습니다.
@@ -197,6 +201,15 @@ document.addEventListener('click', e => {
     'draft-discard': () => { if (confirm('초안을 버릴까요?')) { setMeta('planDraft', null); S.reco = null; render() } },
     'item-remove': () => editDraft(d => d.pattern[+el.dataset.slot].items.splice(+el.dataset.item, 1)),
     'onboard-hide': () => { setMeta('onboardHidden', true); render() },
+    'env-new': () => addProfile(el.dataset.place),
+    'env-use': () => useProfile(el.dataset.id),
+    'env-delete': deleteProfile,
+    'sub-open': () => { S.subst = { j: +el.dataset.j, reason: '' }; renderKeep() },
+    'sub-reason': () => { S.subst = { ...S.subst, reason: el.dataset.reason }; renderKeep() },
+    'sub-close': () => { S.subst = null; renderKeep() },
+    'sub-today': () => swapToday(+el.dataset.j, el.dataset.name),
+    'sub-all': () => swapAll(+el.dataset.j, el.dataset.name),
+    'sub-undo': () => swapToday(+el.dataset.j, ''),
     'fill-last': () => fillLast(+el.dataset.j),
     'set-status': () => { setDay('status', S.d.status === el.dataset.status ? '' : el.dataset.status); renderKeep() },
     progress: () => decide(el.dataset.name, el.dataset.decision),
@@ -239,6 +252,7 @@ document.addEventListener('change', e => {
     case 'health': S.health = el.checked; $('#report').textContent = V.report(); break
     case 'restore': restore(el); break
     case 'scope': S.scope = el.value; break
+    case 'env-use': useProfile(el.value); break
     case 'period-from': S.custom = { ...S.custom, from: el.value }; render(); break
     case 'period-to': S.custom = { ...S.custom, to: el.value }; render(); break
     case 'cal-replace': if (el.value) addEdit({ op: 'replace', date: S.pick, index: +el.dataset.index, name: el.value, scope: S.scope }); break
@@ -576,6 +590,86 @@ function savePlan(next, message) {
   toast(message)
 }
 
+// ---------- 운동 환경 프로필 ----------
+
+function saveProfiles(list, activeId) {
+  setMeta('envProfiles', list)
+  setMeta('envActive', activeId || '')
+}
+
+function setProfile(k, v) {
+  const { profiles, active } = profilesOf(S.meta)
+  if (!active) return
+  const list = profiles.map(p => (p.id === active.id ? { ...p, available: [...p.available], wanted: [...p.wanted] } : p))
+  const p = list.find(x => x.id === active.id)
+  const toggle = (arr, id, on) => (on ? [...new Set([...arr, id])] : arr.filter(x => x !== id))
+  if (k.startsWith('av_')) p.available = toggle(p.available, k.slice(3), v)
+  else if (k.startsWith('wa_')) p.wanted = toggle(p.wanted, k.slice(3), v)
+  else if (['name', 'place', 'mode', 'minutes'].includes(k)) p[k] = k === 'name' ? String(v).slice(0, 20) : String(v)
+  saveProfiles(list, p.id)
+  S.reco = null
+}
+
+function addProfile(place) {
+  const { profiles } = profilesOf(S.meta)
+  let name = PLACES[place] || '내 환경', n = 2
+  while (profiles.some(p => p.name === name)) name = `${PLACES[place] || '내 환경'} ${n++}`
+  const p = newProfile({ name, place })
+  saveProfiles([...profiles, p], p.id)
+  S.reco = null
+  S.planMode = 'env'
+  render()
+  toast(`${name} 환경을 만들었어요. 쓸 수 있는 기구를 확인해 주세요.`)
+}
+
+function useProfile(id) {
+  const { profiles } = profilesOf(S.meta)
+  if (!profiles.some(p => p.id === id)) return
+  saveProfiles(profiles, id)
+  S.reco = null
+  render()
+}
+
+function deleteProfile() {
+  const { profiles, active } = profilesOf(S.meta)
+  if (!active || !confirm(`'${active.name}' 환경을 지울까요? 이미 확정한 계획과 운동 기록은 그대로예요.`)) return
+  const list = profiles.filter(p => p.id !== active.id)
+  saveProfiles(list, list[0]?.id)
+  S.reco = null
+  render()
+  toast('환경을 지웠어요.')
+}
+
+// ---------- 대체 운동 ----------
+
+/** 오늘만 바꾸기. 계획은 그대로 두고 그날 기록에 swap{j}로 남깁니다. name이 비면 원래대로. */
+function swapToday(j, name) {
+  const date = dates[S.i]
+  if (date !== S.today || itemHasRecord(S.d, j)) return toast('세트를 기록한 종목은 바꿀 수 없어요.')
+  setDay('swap' + j, name || '')
+  refreshEx(date)
+  S.subst = null
+  renderKeep()
+  toast(name ? `오늘만 ${josa(name, '으로')} 바꿨어요. 계획은 그대로예요.` : '원래 계획으로 돌렸어요.')
+}
+
+/** 앞으로도 바꾸기. 계획에서 이 종목을 모두 바꾼 새 버전을 만듭니다. 오늘 다른 종목을 기록했으면 오늘은 '오늘만'으로 바꾸고 내일부터 적용합니다. */
+function swapAll(j, name) {
+  const date = dates[S.i], from = planOf(date)?.items[j]?.name
+  if (!from || itemHasRecord(S.d, j)) return toast('세트를 기록한 종목은 바꿀 수 없어요.')
+  const todayOpen = !hasWorkoutRecord(S.days[date])
+  const startDate = todayOpen ? date : dates[S.i + 1]
+  const next = startDate && applyEdits(S.versions, [{ op: 'replaceAll', date: startDate, from, name }], { today: S.today, records: S.days })
+  if (!next) { swapToday(j, name); return toast('앞으로 바꿀 계획이 없어 오늘만 바꿨어요.') }
+  const n = diff(S.versions, next).length
+  if (!confirm(`앞으로 ${n}일의 계획에서 ${josa(from, '을')} ${josa(name, '으로')} 바꾼 새 버전을 만들까요?\n지난 날짜와 운동을 기록한 날은 그대로예요.`)) return
+  next.source = 'substitute'
+  if (todayOpen) setDay('swap' + j, '')
+  else setDay('swap' + j, name)
+  S.subst = null
+  savePlan(next, todayOpen ? `오늘부터 ${josa(name, '으로')} 바꿨어요.` : `오늘은 ${josa(name, '으로')}, 내일부터 계획도 바꿨어요.`)
+}
+
 function runRecommend() {
   const r = recommend(PL.recommendInput())
   S.reco = r
@@ -675,6 +769,7 @@ async function restore(el) {
 // ---------- 날짜 갱신 ----------
 
 function refreshToday() {
+  if (!S.syncState) return // 시작(start)이 끝나기 전에는 그리지 않음
   const t = kstDate()
   if (t == S.today || document.activeElement?.matches('input,select,textarea')) return
   const wasToday = S.i == S.start
