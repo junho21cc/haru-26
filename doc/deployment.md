@@ -1,6 +1,6 @@
 # 배포
 
-웹은 [배포 워크플로](../.github/workflows/pages.yml)로 GitHub Pages에 배포합니다. `main`에 `web/` 변경이 푸시되면 실행되며, Actions 화면에서 직접 실행할 수도 있습니다. 로그인·동기화가 들어간 앱은 Vercel(무료 Hobby)과 Neon으로 배포합니다. 외부 서비스를 만들기 전에 사용자 승인을 받습니다.
+웹은 [배포 워크플로](../.github/workflows/pages.yml)로 GitHub Pages에 배포합니다. `main`에 `web/` 변경이 푸시되면 실행되며, Actions 화면에서 직접 실행할 수도 있습니다. GitHub Pages는 로그인·동기화 없는 공개 미리보기입니다. 로그인·동기화가 들어간 앱은 **내 PC의 우분투 VM**(로컬 PostgreSQL, `https://haru.test`)에서 운영합니다(2026-12-19 결정). Vercel·Neon과 Cloudflare Workers 설정은 보류 상태로 남겨 둡니다. 외부 서비스를 만들기 전에 사용자 승인을 받습니다.
 
 ## GitHub Pages
 
