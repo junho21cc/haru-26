@@ -1,11 +1,13 @@
 // 운동 계획 추천. 규칙은 doc/recommendation.md 4절에 있고 모두 [제품 규칙]입니다.
 // 같은 입력에는 같은 결과를 냅니다. 조건(기구·시간·제외·부상·휴식일)을 어기는 초안은 만들지 않습니다.
-import { available, gearAt, byName, PATTERNS } from './exercises.js'
+import { available, byName, PATTERNS, EXERCISES, blockedBy, gearFor, isBodyweight } from './exercises.js'
+import { defaultGear, equipName, isHousehold, MODES } from './equipment.js'
+import { josa } from './text.js'
 import { estimate, setsFor, MAX_WEEKS } from './plan.js'
 import { screen } from './screening.js'
 import { WEEKDAYS } from './dates.js'
 
-export const ENGINE_VERSION = 'exercise-v1'
+export const ENGINE_VERSION = 'exercise-v2'
 // 종목 하나를 3세트 하는 데 약 21분이 걸려 25분 미만은 추천하지 않습니다.
 export const MIN_MINUTES = 25
 
@@ -15,15 +17,19 @@ const UPPER = ['push', 'pull', ['push', 0, true], ['pull', 0, true], 'core']
 const LOWER = ['squat', 'hinge', ['squat', 0, true], ['hinge', 0, true], 'core']
 
 /**
- * input = { age, health, goal, level(1|2), weekdays: [0..6], minutes, place, gear: [], excluded: [], injuries: [],
- *           preferred: [], cardioMin, weeks, start, name? }
- * 결과 { status: 'ok', draft, reasons, warnings } | { status: 'blocked', reason } | { status: 'incomplete', missing }
+ * input = { age, health, goal, level(1|2), weekdays: [0..6], minutes, place, excluded: [], injuries: [],
+ *           preferred: [], cardioMin, weeks, start, name?,
+ *           mode: 'bodyweight' | 'equipment' | 'mixed', available: [기구 id], wanted: [기구 id], env?: { id, name } }
+ *   available이 없으면 예전 입력(gear: 가진 기구)과 장소로 만듭니다.
+ * 결과 { status: 'ok', draft, reasons, warnings, shortages } | { status: 'blocked', reason, shortages? } | { status: 'incomplete', missing }
+ *   shortages = [{ pattern, label, counts: { gear, mode, injury, excluded, level }, tips: [문장] }]  채우지 못한 동작과 그 이유·대안
  */
 export function recommend(input) {
   const missing = []
   if (!input.weekdays?.length) missing.push('운동 가능한 요일')
   if (!input.minutes) missing.push('하루 운동 시간')
-  if (!input.place) missing.push('장소')
+  // 환경 프로필은 기구 목록(available)을 직접 주므로 장소가 없어도 됩니다.
+  if (!input.place && !Array.isArray(input.available)) missing.push('장소')
   if (!input.level) missing.push('운동 경험')
   if (!input.goal) missing.push('목표')
   if (missing.length) return { status: 'incomplete', missing }
@@ -42,9 +48,17 @@ export function recommend(input) {
   if (days.length === 7) { days.pop(); reasons.push('주 1일은 완전히 쉬도록 일요일을 휴식으로 두었어요.') }
 
   const level = input.level >= 2 ? 2 : 1
-  const pool = available({ gear: gearAt(input.place, input.gear), excluded: input.excluded, injuries: input.injuries, level })
+  const cond = conditions(input, level)
+  const wanted = (input.wanted || []).filter(id => cond.available.includes(id))
+  const notThere = (input.wanted || []).filter(id => !cond.available.includes(id))
+  if (notThere.length) warnings.push(`쓰고 싶은 기구 중 ${josa(notThere.map(equipName).join(', '), '은')} 사용 가능한 기구로 고르지 않아 추천에 쓰지 않았어요.`)
+  if (wanted.length) reasons.push(`쓰고 싶은 기구(${wanted.map(equipName).join(', ')})를 쓰는 종목을 먼저 골랐어요.`)
+  if (cond.mode !== 'mixed') reasons.push(`운동 방식: ${MODES[cond.mode]}`)
+  const rank = ranker({ preferred: input.preferred || [], wanted, goal: input.goal, cond })
+  const pool = available(cond)
   const strengthPool = pool.filter(e => e.pattern !== 'cardio')
-  const cardioPool = pool.filter(e => e.pattern === 'cardio')
+  const cardioPool = rank(pool.filter(e => e.pattern === 'cardio'))
+  const shortages = []
 
   // 1. 근력일 수와 분할
   const n = days.length
@@ -54,7 +68,7 @@ export function recommend(input) {
   else if (n === 4) { strength = level >= 2 ? 4 : 3; if (level >= 2) split = 'upperLower' }
   else { strength = level >= 2 ? 4 : 3; if (level >= 2) split = 'upperLower' }
   if (goal === 'fitness' && n >= 3) { strength = Math.min(strength, 2); split = 'full'; reasons.push('체력 향상이 목표라 유산소 일수를 먼저 채웠어요.') }
-  if (!strengthPool.length) { strength = 0; warnings.push('조건에 맞는 근력 종목이 없어 유산소만 추천해요.') }
+  if (!strengthPool.length) { strength = 0; warnings.push('조건에 맞는 근력 종목이 없어 유산소만 추천해요.'); shortages.push(explain('strength', cond)) }
 
   // 2. 근력일 배치: 전신 근력일은 연속으로 놓지 않습니다(일요일→월요일 포함).
   const chosen = placeStrength(days, strength, split)
@@ -62,14 +76,17 @@ export function recommend(input) {
   strength = chosen.length
 
   // 3. 종목 고르기
-  const pick = patterns => fill(patterns, strengthPool, input.preferred || [])
+  const pick = patterns => fill(patterns, strengthPool, rank)
   const templates = split === 'full'
     ? [{ title: '전신 A', ...pick(FULL) }, { title: '전신 B', ...pick(FULL.map(p => [p, 1])) }]
     : [{ title: '상체', ...pick(UPPER) }, { title: '하체', ...pick(LOWER) }]
-  for (const t of templates) for (const m of t.missing) warnings.push(`${t.title}: ${PATTERNS[m]} 종목을 조건에 맞게 찾지 못해 비워 두었어요.`)
+  if (strength) for (const t of templates) for (const m of t.missing) {
+    warnings.push(`${t.title}: ${PATTERNS[m]} 종목을 조건에 맞게 찾지 못해 비워 두었어요.`)
+    if (!shortages.some(x => x.pattern === m)) shortages.push(explain(m, cond))
+  }
 
   const cardioName = cardioPool[0]?.name
-  if (!cardioName && n > strength) warnings.push('조건에 맞는 유산소 종목이 없어요.')
+  if (!cardioName && n > strength) { warnings.push('조건에 맞는 유산소 종목이 없어요.'); shortages.push(explain('cardio', cond)) }
 
   // 4. 칸 만들기와 시간 맞추기
   const pattern = Array(7).fill(null).map(() => ({ type: 'rest', title: '휴식', items: [], cardio: null }))
@@ -84,7 +101,7 @@ export function recommend(input) {
       pattern[d] = { type: 'cardio', title: '유산소', items: [], cardio: { name: cardioName, min: startCardio, max: cardioMax } }
     }
   }
-  if (!pattern.some(p => p.type !== 'rest')) return { status: 'blocked', reason: 'nothing' }
+  if (!pattern.some(p => p.type !== 'rest')) return { status: 'blocked', reason: 'nothing', shortages }
 
   const on = type => WEEKDAYS.filter((_, d) => pattern[d].type === type).join('·')
   reasons.unshift([on('strength') && on('strength') + ' 근력', on('cardio') && on('cardio') + ' 유산소'].filter(Boolean).join(', ') + '으로 나눴어요.')
@@ -93,8 +110,8 @@ export function recommend(input) {
 
   const weeks = Math.min(MAX_WEEKS, Math.max(1, Math.round(+input.weeks || 12)))
   return {
-    status: 'ok', version: ENGINE_VERSION, reasons, warnings: [...new Set(warnings)],
-    draft: { name: input.name || '추천 계획', start: input.start, weeks, level, progression: true, pattern },
+    status: 'ok', version: ENGINE_VERSION, reasons, warnings: [...new Set(warnings)], shortages,
+    draft: { name: input.name || '추천 계획', start: input.start, weeks, level, progression: true, pattern, env: envSnapshot(input, cond) },
   }
 }
 
@@ -117,12 +134,11 @@ function placeStrength(days, count, split) {
 }
 
 /** 패턴마다 하나씩. [패턴, 몇 번째 후보] 형식이면 다른 종목을 먼저 고릅니다. */
-function fill(patterns, pool, preferred) {
+function fill(patterns, pool, rank) {
   const items = [], missing = []
   for (const p of patterns) {
     const [pattern, nth, optional] = Array.isArray(p) ? p : [p, 0, false]
-    const cands = pool.filter(e => e.pattern === pattern && !items.includes(e))
-      .sort((a, b) => (preferred.includes(b.name) - preferred.includes(a.name)) || a.level - b.level)
+    const cands = rank(pool.filter(e => e.pattern === pattern && !items.includes(e)))
     const e = cands[Math.min(nth, cands.length - 1)]
     if (e) items.push(e)
     else if (!optional && !missing.includes(pattern)) missing.push(pattern)
@@ -144,4 +160,104 @@ function fit(slot, minutes, level, warnings) {
   if (slot.maxSets) warnings.push(`${minutes}분 안에 맞추려고 종목당 최대 ${slot.maxSets}세트로 정했어요.`)
   if (slot.items.length < before) warnings.push(`${slot.title}: ${minutes}분 안에 맞추려고 ${before - slot.items.length}종목을 줄였어요.`)
   return slot
+}
+
+// ---------- 운동 환경 ----------
+
+// 예전 입력(장소 + 가진 기구)을 기구 id로 바꿉니다. '벤치·튼튼한 의자'는 둘 다 있는 것으로 봅니다.
+const OLD_GEAR = { dumbbell: ['dumbbell'], band: ['band'], bench: ['bench', 'chair'], bike: ['bike'] }
+
+/** 추천 조건. available·mode가 없으면 예전 입력으로 만듭니다. */
+export function conditions(input, level = input.level >= 2 ? 2 : 1) {
+  let avail = input.available
+  if (!Array.isArray(avail)) {
+    avail = input.place === 'gym' ? defaultGear('gym')
+      : input.place === 'home' ? ['chair', ...(input.gear || []).flatMap(g => OLD_GEAR[g] || [])] : []
+  }
+  return { available: [...new Set(avail)], mode: input.mode || 'mixed', excluded: input.excluded || [], injuries: input.injuries || [], level }
+}
+
+/**
+ * 후보 순위. 같은 입력이면 같은 순서입니다.
+ * 선호 운동 → 쓰고 싶은 기구를 쓰는 종목 → 목표에 맞는 종목(근육 증가면 무게를 더할 수 있는 기구 종목) → 낮은 난이도 → 사전 순서
+ */
+export function ranker({ preferred = [], wanted = [], goal, cond }) {
+  const score = e => {
+    const used = gearFor(e, cond.available, cond.mode) || []
+    const loadable = used.some(id => !isHousehold(id) && id !== 'band')
+    return (preferred.includes(e.name) ? 1000 : 0) + (used.some(id => wanted.includes(id)) ? 100 : 0) +
+      (goal === 'gain' && loadable ? 10 : 0) + (goal !== 'gain' && isBodyweight(e) && cond.mode !== 'equipment' ? 1 : 0) - e.level * 20
+  }
+  return list => list.map((e, k) => [e, score(e), k]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(x => x[0])
+}
+
+const LABEL = { ...PATTERNS, strength: '근력' }
+
+/**
+ * 동작을 채우지 못한 이유와 대안. pattern이 'strength'면 근력 종목 전체를 봅니다.
+ * 부상 부위 때문에 빠진 종목은 대안으로 권하지 않습니다.
+ */
+export function explain(pattern, cond) {
+  const all = EXERCISES.filter(e => pattern === 'strength' ? e.pattern !== 'cardio' : e.pattern === pattern)
+  const counts = { gear: 0, mode: 0, injury: 0, excluded: 0, level: 0 }, tips = []
+  const gearTips = new Map()
+  for (const e of all) {
+    const why = blockedBy(e, cond)
+    if (!why) continue
+    counts[why]++
+    if (why === 'gear' && gearTips.size < 3) {
+      const need = e.required.filter(slot => !slot.some(id => cond.available.includes(id))).map(slot => slot.map(equipName).join(' 또는 ')).join(', ')
+      if (!gearTips.has(need)) gearTips.set(need, e.name)
+    }
+    if (why === 'mode' && !tips.some(t => t.includes('운동 방식'))) tips.push(`운동 방식을 '섞어서'로 바꾸면 ${e.name} 같은 종목을 할 수 있어요.`)
+    if (why === 'excluded') tips.push(`빼고 싶은 운동에서 ${josa(e.name, '을')} 풀면 추천할 수 있어요.`)
+  }
+  for (const [need, name] of gearTips) tips.push(`${josa(need, '이')} 있으면 ${josa(name, '을')} 할 수 있어요. 사용 가능한 기구에 추가해 보세요.`)
+  if (counts.level) tips.push('경험을 6개월 이상으로 바꾸면 고를 수 있는 종목이 늘어나요.')
+  if (counts.injury) tips.push('불편한 부위 때문에 뺀 종목은 대안으로 권하지 않아요. 통증이 나아지면 불편한 부위를 다시 확인해 주세요.')
+  if (!tips.length) tips.push('직접 만들기에서 다른 동작으로 채울 수 있어요.')
+  return { pattern, label: LABEL[pattern], counts, tips }
+}
+
+/** 계획 버전에 남길 당시 환경. 프로필을 고치거나 지워도 계획에는 그대로 남습니다. */
+function envSnapshot(input, cond) {
+  const e = input.env || {}
+  return { id: e.id || '', name: e.name || '', place: input.place || '', mode: cond.mode, available: cond.available, wanted: input.wanted || [] }
+}
+
+/**
+ * 대체 운동 후보. 같은 동작 패턴에서 지금 환경과 몸 상태로 할 수 있는 종목을 고릅니다.
+ * reason
+ *   'absent' 기구가 없음 · 'busy' 기구를 누가 쓰는 중 → 지금 종목의 기구를 쓰지 않는 종목
+ *   'hard'   너무 어려움 → 난이도가 같거나 낮고, 필수 기구가 적은 종목을 먼저
+ *   'dislike' 다른 운동을 하고 싶음 → 같은 패턴의 다른 종목
+ * 결과 { status: 'ok', list: [{ name, why }] } | { status: 'none', tips }  (list는 최대 4개)
+ */
+export function substitutes(name, reason, cond, { exclude = [], wanted = [] } = {}) {
+  const cur = byName(name)
+  if (!cur) return { status: 'none', tips: ['사전에 없는 종목이라 대체 운동을 찾지 못했어요.'] }
+  const usedNow = gearFor(cur, cond.available, 'mixed') || cur.required.map(slot => slot[0])
+  // 기구가 없거나 사용 중이면 그 기구는 이번에 못 쓰는 것으로 봅니다.
+  const blockedGear = reason === 'absent' || reason === 'busy' ? usedNow : []
+  const avail = cond.available.filter(id => !blockedGear.includes(id))
+  const c = { ...cond, available: avail, level: reason === 'hard' ? Math.min(cond.level, cur.level) : cond.level }
+  let cands = available(c).filter(e => e.pattern === cur.pattern && e.name !== name && !exclude.includes(e.name))
+  if (reason === 'hard') cands = cands.filter(e => e.level <= cur.level)
+  // 무게를 더하는 실제 기구 수. 의자 같은 집 물건과 밴드는 세지 않습니다.
+  const load = e => (gearFor(e, c.available, c.mode) || e.required.map(slot => slot[0])).filter(id => !isHousehold(id) && id !== 'band').length
+  const rank = ranker({ wanted, cond: c })
+  cands = rank(cands)
+  if (reason === 'hard') cands.sort((a, b) => a.level - b.level || load(a) - load(b))
+  const why = e => {
+    const used = gearFor(e, c.available, c.mode) || []
+    const gear = used.length ? used.map(equipName).join('·') : '맨몸'
+    return { absent: `${josa(gear, '으로')} 할 수 있어요`, busy: `${josa(gear, '으로')} 바로 할 수 있어요`, hard: e.level < cur.level || load(e) < load(cur) ? `더 쉬운 동작이에요 (${gear})` : `비슷한 난이도예요 (${gear})`, dislike: `같은 ${PATTERNS[cur.pattern]} 동작이에요 (${gear})` }[reason] || gear
+  }
+  if (!cands.length) {
+    const tips = explain(cur.pattern, c).tips
+    if (reason === 'busy') tips.unshift('기구가 빌 때까지 다른 종목을 먼저 하고 돌아와도 돼요.')
+    if (reason === 'hard') tips.unshift(`${cur.guide[4]}처럼 쉬운 변형으로 해 보세요.`)
+    return { status: 'none', tips }
+  }
+  return { status: 'ok', list: cands.slice(0, 4).map(e => ({ name: e.name, why: why(e) })) }
 }

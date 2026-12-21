@@ -2,6 +2,9 @@
 import { S, dates, exByDate, ctx } from '../state.js'
 import { lastSets } from '../domain/records.js'
 import { byName } from '../domain/exercises.js'
+import { substitutes, conditions } from '../domain/recommend.js'
+import { profilesOf } from '../domain/equipment.js'
+import { itemHasRecord } from '../domain/plan.js'
 import { setCount, suggestStatus, STATUS, MAX_SETS } from '../domain/log.js'
 import { suggest, sessions } from '../domain/progress.js'
 import { icon, esc, range, short, field, check } from './html.js'
@@ -35,12 +38,49 @@ export const guide = g => '<div class=guide>' + [5, 1, 2, 3, 6, 7, 8, 9].map(k =
 const future = () => dates[S.i] > S.today
 export const REST_SEC = 90
 
+// ---------- 대체 운동 ----------
+
+export const SUB_REASONS = { absent: '기구가 없어요', busy: '기구를 누가 쓰고 있어요', hard: '너무 어려워요', dislike: '다른 운동을 하고 싶어요' }
+
+/** 대체 운동을 찾을 조건. 운동 환경이 없으면 모든 기구가 있다고 보고 알려 줍니다. */
+export function subCondition() {
+  const e = S.meta.env || {}, prof = profilesOf(S.meta).active
+  const injuries = Object.keys(e).filter(k => k.startsWith('a_') && e[k]).map(k => k.slice(2))
+  const excluded = Object.keys(e).filter(k => k.startsWith('x_') && e[k]).map(k => k.slice(2))
+  const base = { level: +e.level >= 2 ? 2 : 1, injuries, excluded }
+  if (!prof) return { cond: conditions({ ...base, place: 'gym' }), wanted: [], prof: null }
+  return { cond: conditions({ ...base, available: prof.available, mode: prof.mode }), wanted: prof.wanted, prof }
+}
+
+function subPanel(j, name) {
+  const st = S.subst
+  if (!st || st.j !== j) return ''
+  const head = `<div class="card subst" id="subst${j}"><b>${esc(name)} 대신 할 운동</b>`
+  if (!st.reason) return head + `<p class=sub>왜 바꾸고 싶은지 고르면 그에 맞는 운동을 찾아요.</p><div class=grid>${Object.entries(SUB_REASONS).map(([k, t]) => `<button class=soft data-action="sub-reason" data-reason="${k}">${t}</button>`).join('')}</div><button class="soft wide" data-action="sub-close">그대로 할게요</button></div>`
+  const { cond, wanted, prof } = subCondition()
+  const exclude = (S.day?.items || []).map(i => i.name)
+  const r = substitutes(name, st.reason, cond, { exclude, wanted })
+  const note = prof ? `<p class=sub>${esc(prof.name)} 환경 기준 · ${SUB_REASONS[st.reason]}</p>` : '<p class=sub>운동 환경을 정하지 않아 모든 기구가 있다고 보고 찾았어요. 계획 화면의 운동 환경에서 정할 수 있어요.</p>'
+  const body = r.status === 'ok'
+    ? r.list.map(x => `<div class=line><div class=grow><b>${esc(x.name)}</b><br><small>${esc(x.why)}</small></div><div class=row><button class="primary small" data-action="sub-today" data-j="${j}" data-name="${esc(x.name)}">오늘만</button><button class="soft small" data-action="sub-all" data-j="${j}" data-name="${esc(x.name)}">앞으로도</button></div></div>`).join('') +
+      '<p class=sub><b>오늘만</b>은 이날 기록에만 남고 계획은 그대로예요. <b>앞으로도</b>는 계획에서 이 종목을 모두 바꾼 새 버전을 만들어요(지난 날과 기록한 날은 그대로).</p>'
+    : `<p>지금 조건으로는 바꿀 운동이 없어요.</p>${r.tips.map(t => `<p class=sub>→ ${esc(t)}</p>`).join('')}`
+  return head + note + body + `<div class=grid><button class=soft data-action="sub-reason" data-reason="">이유 다시 고르기</button><button class=soft data-action="sub-close">그대로 할게요</button></div></div>`
+}
+
+function swapLine(j, it) {
+  if (!it?.orig) return ''
+  return `<p class="sub applied">오늘만 바꿨어요 · 원래 계획 ${esc(it.orig)}${itemHasRecord(S.d, j) ? '' : ` <button class="soft small" data-action="sub-undo" data-j="${j}">원래대로</button>`}</p>`
+}
+
 function exercise([, n, s, reps], j, sug) {
-  const meta = byName(n), sets = Math.max(1, +s)
+  const meta = byName(n), sets = Math.max(1, +s), it = S.day?.items[j]
+  const canSwap = !future() && dates[S.i] === S.today && !itemHasRecord(S.d, j) && meta
+  const swapBtn = canSwap && S.subst?.j !== j ? `<button class="soft small" data-action="sub-open" data-j="${j}">대체 운동 찾기</button>` : ''
   const rows = range(0, sets).map(k => `<div class="grid setrow">${field('w' + j + k, (k + 1) + '세트 kg')}${field('r' + j + k, '반복')}${check('c' + j + k, '완료')}</div>`).join('')
   const pain = S.d['pain' + j] ? `<p class="muted">이 종목은 멈추거나 ${meta ? '<b>' + esc(meta.guide[6]) + '</b>(으)로 바꿔 보세요' : '편한 동작으로 바꿔 보세요'}. 통증이 계속되면 전문가와 상담하세요.</p>` : ''
   const card = sug ? `<div class="card warn suggest"><b>제안</b><p>${esc(sug.text)}</p><div class=grid><button class=primary data-action="progress" data-name="${esc(n)}" data-decision="apply">적용</button><button class=soft data-action="progress" data-name="${esc(n)}" data-decision="keep">유지</button></div></div>` : ''
-  return `<div class=card><b>${j + 1}. ${esc(n)}</b><p>${sets}세트 · ${esc(reps)}</p>${applied(n)}${prev(n)}${card}${future() ? '' : `<button class="soft small" data-action="fill-last" data-j="${j}">지난 세트 값 넣기</button>${rows}${check('pain' + j, '이 종목에서 통증이 있어요')}${pain}`}${meta ? '<details><summary>자세 · 대체 동작</summary>' + guide(meta.guide) + '</details>' : ''}</div>`
+  return `<div class=card><b>${j + 1}. ${esc(n)}</b><p>${sets}세트 · ${esc(reps)}</p>${swapLine(j, it)}${applied(n)}${prev(n)}${card}${swapBtn}${subPanel(j, n)}${future() ? '' : `<button class="soft small" data-action="fill-last" data-j="${j}">지난 세트 값 넣기</button>${rows}${check('pain' + j, '이 종목에서 통증이 있어요')}${pain}`}${meta ? '<details><summary>자세 · 대체 동작</summary>' + guide(meta.guide) + '</details>' : ''}</div>`
 }
 
 export function count() {

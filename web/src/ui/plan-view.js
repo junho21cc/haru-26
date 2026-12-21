@@ -3,22 +3,24 @@
 import { S, dates } from '../state.js'
 import { resolve, diff, applyEdits, planVersion, expand, estimate, editable, hasWorkoutRecord, checkDraft, setsFor, LEGACY, MAX_WEEKS } from '../domain/plan.js'
 import { recommend, MIN_MINUTES } from '../domain/recommend.js'
-import { EXERCISES, byName, PATTERNS, GEAR, AREAS, PLACES } from '../domain/exercises.js'
+import { EXERCISES, byName, PATTERNS, AREAS } from '../domain/exercises.js'
+import { EQUIPMENT, PLACES, MODES, profilesOf, checkProfile, equipName } from '../domain/equipment.js'
+import { josa } from '../domain/text.js'
 import { screen } from '../domain/screening.js'
 import { ageFrom } from '../domain/nutrition.js'
 import { addDays, weekday, WEEKDAYS } from '../domain/dates.js'
 import { esc, icon } from './html.js'
 
 const TYPE = { strength: '근력', cardio: '유산소', rest: '휴식' }
-const SOURCE = { [LEGACY]: '기존 계획', edit: '달력에서 바꿈', recommend: '추천', manual: '직접 작성' }
+const SOURCE = { [LEGACY]: '기존 계획', edit: '달력에서 바꿈', recommend: '추천', manual: '직접 작성', substitute: '대체 운동으로 바꿈' }
 const env = () => S.meta.env || {}
 const draft = () => S.meta.planDraft
 
 export function plan() {
-  const head = `<div class=row><button data-go="1">${icon(6)}운동으로</button><span class=row><button class="soft small ${S.planMode === 'calendar' ? 'on' : ''}" data-action="plan-mode" data-mode="calendar">달력</button><button class="soft small" data-action="plan-mode" data-mode="recommend">추천받기</button><button class="soft small" data-action="plan-mode" data-mode="draft">${draft() ? '초안 이어서' : '직접 만들기'}</button></span></div>`
+  const head = `<div class=row><button data-go="1">${icon(6)}운동으로</button><span class=row><button class="soft small ${S.planMode === 'calendar' ? 'on' : ''}" data-action="plan-mode" data-mode="calendar">달력</button><button class="soft small ${S.planMode === 'env' ? 'on' : ''}" data-action="plan-mode" data-mode="env">운동 환경</button><button class="soft small ${S.planMode === 'recommend' ? 'on' : ''}" data-action="plan-mode" data-mode="recommend">추천받기</button><button class="soft small" data-action="plan-mode" data-mode="draft">${draft() ? '초안 이어서' : '직접 만들기'}</button></span></div>`
   const stop = screen(30, S.meta.health).exercise === 'stop'
     ? '<div class="card warn"><b>운동 추천을 멈췄어요.</b><p>운동 중 가슴 통증, 실신, 이유 없는 호흡곤란이 있었다면 의료진과 먼저 상담해 주세요. 지금 이런 증상이 있으면 운동을 멈추고 119에 연락하세요.</p></div>' : ''
-  const body = { calendar, recommend: recommendForm, draft: draftEditor }[S.planMode] || calendar
+  const body = { calendar, env: envEditor, recommend: recommendForm, draft: draftEditor }[S.planMode] || calendar
   return head + stop + body()
 }
 
@@ -84,7 +86,7 @@ function changeList(changes, max = 12) {
 }
 
 function history() {
-  return `<details><summary>계획 버전 ${S.versions.length}개</summary>${[...S.versions].reverse().map(v => `<p class=sub>버전 ${v.v} · ${esc(v.name)} · ${SOURCE[v.source] || esc(v.source)} · ${v.start}부터${v.at ? ' · ' + v.at + ' 확정' : ''}</p>`).join('')}<p class=sub>새 버전은 시작일부터 적용돼요. 그 전 날짜의 계획과 목표는 바뀌지 않아요.</p></details>`
+  return `<details><summary>계획 버전 ${S.versions.length}개</summary>${[...S.versions].reverse().map(v => `<p class=sub>버전 ${v.v} · ${esc(v.name)} · ${SOURCE[v.source] || esc(v.source)} · ${v.start}부터${v.at ? ' · ' + v.at + ' 확정' : ''}${v.env ? ` · 환경 ${esc(v.env.name || PLACES[v.env.place] || '')}(${MODES[v.env.mode] || ''})` : ''}</p>`).join('')}<p class=sub>새 버전은 시작일부터 적용돼요. 그 전 날짜의 계획과 목표는 바뀌지 않아요.</p></details>`
 }
 
 // ---------- 추천받기 ----------
@@ -95,17 +97,22 @@ const select = (k, title, options) => `<label class=field>${title}<select data-k
 
 /** 저장된 내 정보와 운동 환경을 추천 입력으로 */
 export function recommendInput() {
-  const e = env(), p = S.meta.profile || {}
+  const e = env(), p = S.meta.profile || {}, prof = activeProfile()
   return {
     age: p.birth ? ageFrom(p.birth, S.today) : undefined, health: S.meta.health || {}, goal: S.meta.goal?.type,
-    level: +e.level || 0, weekdays: WEEKDAYS.map((_, d) => d).filter(d => e['d' + d]), minutes: +e.minutes || 0, place: e.place,
-    gear: Object.keys(GEAR).filter(g => e['g_' + g]), injuries: Object.keys(AREAS).filter(a => e['a_' + a]),
+    level: +e.level || 0, weekdays: WEEKDAYS.map((_, d) => d).filter(d => e['d' + d]), minutes: +(prof?.minutes || e.minutes) || 0,
+    place: prof?.place, mode: prof?.mode, available: prof?.available, wanted: prof?.wanted || [], env: prof ? { id: prof.id, name: prof.name } : undefined,
+    injuries: Object.keys(AREAS).filter(a => e['a_' + a]),
     excluded: EXERCISES.map(x => x.name).filter(n => e['x_' + n]), preferred: [], cardioMin: +e.cardioMin || 15,
     weeks: +e.weeks || 12, start: e.start || nextMonday(),
   }
 }
 
 const nextMonday = () => addDays(S.today, (7 - weekday(S.today)) % 7 || 7)
+
+/** 운동 환경 프로필 목록과 지금 쓰는 프로필 */
+export const profiles = () => profilesOf(S.meta)
+export const activeProfile = () => profiles().active
 
 const BLOCKED = {
   stop: '운동 중 가슴 통증·실신·호흡곤란 응답이 있어 운동 추천을 멈췄어요.', age: '19~78세에게만 자동 추천해요.', pregnant: '임신·수유 중에는 자동 추천하지 않아요.',
@@ -115,15 +122,19 @@ const BLOCKED = {
 
 function recommendForm() {
   const r = S.reco
-  const result = !r ? '' : r.status === 'incomplete' ? `<div class="card warn"><p>추천하려면 ${r.missing.map(esc).join(', ')}이(가) 필요해요.${r.missing.includes('목표') ? ' 목표는 내 정보에서 정해요.' : ''}</p></div>`
-    : r.status === 'blocked' ? `<div class="card warn"><p>${BLOCKED[r.reason] || '자동 추천을 할 수 없어요.'}</p><p class=sub>직접 만들기로 계획을 세우고 기록할 수 있어요.</p></div>` : ''
+  const result = !r ? '' : r.status === 'incomplete' ? `<div class="card warn"><p>추천하려면 ${r.missing.map(esc).join(', ')}이(가) 필요해요.${r.missing.includes('목표') ? ' 목표는 내 정보에서 정해요.' : ''}${r.missing.includes('장소') ? ' 장소는 운동 환경에서 정해요.' : ''}</p></div>`
+    : r.status === 'blocked' ? `<div class="card warn"><p>${BLOCKED[r.reason] || '자동 추천을 할 수 없어요.'}</p>${shortageList(r.shortages)}<p class=sub>직접 만들기로 계획을 세우고 기록할 수 있어요.</p></div>` : ''
+  const prof = activeProfile(), { profiles: list } = profiles()
+  const envCard = prof
+    ? `<div class=card><div class=row><b>${esc(prof.name)}</b><button class="soft small" data-action="plan-mode" data-mode="env">환경 바꾸기·고치기</button></div><p class=sub>${PLACES[prof.place]} · ${MODES[prof.mode]} · 사용 가능한 기구 ${prof.available.length ? prof.available.map(equipName).map(esc).join(', ') : '없음'}${prof.wanted.length ? ` · 쓰고 싶은 기구 ${prof.wanted.map(equipName).map(esc).join(', ')}` : ''}</p>${list.length > 1 ? `<label class=field>다른 환경으로 추천<select data-action="env-use">${list.map(p => `<option value="${esc(p.id)}" ${p.id === prof.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}</div>`
+    : `<div class="card warn"><p>먼저 운동할 곳과 쓸 수 있는 기구를 정해 주세요.</p><button class="primary wide" data-action="plan-mode" data-mode="env">운동 환경 정하기</button></div>`
   return `<h1>계획 추천받기</h1><p class=sub>입력한 조건은 기기에 저장되고, 동기화를 켜면 서버에도 보관돼요. 추천은 초안으로 열리고, 고친 뒤 확정해야 적용돼요.</p>
-<h2>운동 환경</h2><div class=card><div class=grid>${select('level', '운동 경험', { 1: '처음이거나 6개월 미만', 2: '6개월 이상 꾸준히' })}${select('place', '장소', PLACES)}${input('minutes', `하루 운동 시간(분, ${MIN_MINUTES} 이상)`, 'number', 'min="0"')}${input('cardioMin', '지금 편하게 할 수 있는 유산소(분)', 'number', 'min="0"')}${input('weeks', `기간(1~${MAX_WEEKS}주)`, 'number', `min="1" max="${MAX_WEEKS}"`)}${input('start', '시작일', 'date', `min="${S.today}"`)}</div>
+<h2>운동 환경</h2>${envCard}
+<h2>나에 대한 조건</h2><div class=card><div class=grid>${select('level', '운동 경험', { 1: '처음이거나 6개월 미만', 2: '6개월 이상 꾸준히' })}${prof?.minutes ? '' : input('minutes', `하루 운동 시간(분, ${MIN_MINUTES} 이상)`, 'number', 'min="0"')}${input('cardioMin', '지금 편하게 할 수 있는 유산소(분)', 'number', 'min="0"')}${input('weeks', `기간(1~${MAX_WEEKS}주)`, 'number', `min="1" max="${MAX_WEEKS}"`)}${input('start', '시작일', 'date', `min="${S.today}"`)}</div>${prof?.minutes ? `<p class=sub>하루 운동 시간은 환경에 적은 ${esc(prof.minutes)}분을 써요.</p>` : ''}
 <p><b>운동 가능한 요일</b></p><div class="row wrap">${WEEKDAYS.map((w, d) => check('d' + d, w)).join('')}</div>
-<p><b>가진 기구</b> <small>헬스장은 모두 있다고 봐요</small></p><div class="row wrap">${Object.entries(GEAR).filter(([g]) => g !== 'machine' && g !== 'cable').map(([g, t]) => check('g_' + g, t)).join('')}</div>
 <p><b>불편한 부위</b> <small>해당 부위에 부담이 가는 종목을 빼요</small></p><div class="row wrap">${Object.entries(AREAS).map(([a, t]) => check('a_' + a, t)).join('')}</div>
 <details><summary>빼고 싶은 운동</summary>${EXERCISES.map(e => check('x_' + e.name, e.name + ' · ' + PATTERNS[e.pattern])).join('')}</details>
-<button class="primary wide" data-action="reco-run">추천 초안 만들기</button></div>${result}`
+<button class="primary wide" data-action="reco-run" ${prof ? '' : 'disabled'}>추천 초안 만들기</button></div>${result}`
 }
 
 // ---------- 초안 편집 ----------
@@ -135,7 +146,7 @@ function draftEditor() {
   if (!d) return `<h1>직접 만들기</h1><p class=sub>틀을 고르면 요일별로 종목과 세트를 고칠 수 있어요.</p><div class=grid>${Object.entries(TEMPLATES).map(([k, t]) => `<button class=soft data-action="draft-new" data-template="${k}">${t}</button>`).join('')}</div>`
   const errors = checkDraft(d, S.today, S.days)
   const r = S.reco?.status === 'ok' ? S.reco : null
-  return `<h1>계획 초안</h1>${r ? `<div class=card><b>추천 이유</b>${r.reasons.map(t => `<p class=sub>· ${esc(t)}</p>`).join('')}${r.warnings.map(t => `<p class=sub>⚠ ${esc(t)}</p>`).join('')}</div>` : ''}
+  return `<h1>계획 초안</h1>${r ? `<div class=card><b>추천 이유</b>${r.reasons.map(t => `<p class=sub>· ${esc(t)}</p>`).join('')}${r.warnings.map(t => `<p class=sub>⚠ ${esc(t)}</p>`).join('')}${shortageList(r.shortages)}<p class=sub>마음에 들지 않으면 아래에서 고치거나, 초안 버리기로 거절할 수 있어요.</p></div>` : ''}
 <div class=card><div class=grid>${dIn('name', '이름', 'text')}${dIn('start', '시작일', 'date', `min="${S.today}"`)}${dIn('weeks', `기간(1~${MAX_WEEKS}주)`, 'number', `min="1" max="${MAX_WEEKS}"`)}<label class=field>경험<select data-dk="level"><option value="1" ${d.level < 2 ? 'selected' : ''}>처음·6개월 미만</option><option value="2" ${d.level >= 2 ? 'selected' : ''}>6개월 이상</option></select></label></div>
 <label class=ask><input type=checkbox data-dk="progression" ${d.progression ? 'checked' : ''}>주차에 따라 세트와 유산소 시간 늘리기</label><small>${d.progression ? '세트는 1주 차에 적게 시작해 6주 차부터 주요 종목 3세트, 유산소는 주마다 최대 10%씩 늘려요.' : '아래에 적은 세트와 시간을 매주 그대로 써요.'}</small></div>
 ${d.pattern.map((s, k) => slotCard(d, s, k)).join('')}
@@ -182,4 +193,44 @@ export function templateDraft(kind, today) {
   const input = { full: { goal: 'maintain', weekdays: [0, 2, 4] }, upperLower: { goal: 'gain', level: 2, weekdays: [0, 1, 3, 4] }, cardio: { goal: 'fitness', weekdays: [0, 2, 4, 5] } }[kind]
   const r = recommend({ ...base, ...input })
   return { ...r.draft, name: TEMPLATES[kind] }
+}
+
+// ---------- 운동 환경 ----------
+
+/** 채우지 못한 동작의 이유와 대안 */
+export function shortageList(list = []) {
+  if (!list?.length) return ''
+  const COUNT = { gear: '기구가 없어서', mode: '운동 방식과 맞지 않아서', injury: '불편한 부위 때문에', excluded: '빼고 싶은 운동이라서', level: '경험 수준 때문에' }
+  return list.map(x => {
+    const why = Object.entries(x.counts).filter(([, n]) => n).map(([k, n]) => `${COUNT[k]} ${n}개`).join(', ')
+    return `<div class=shortage><b>${esc(x.label)} 종목이 부족해요</b>${why ? `<p class=sub>빠진 종목: ${esc(why)}</p>` : ''}${x.tips.map(t => `<p class=sub>→ ${esc(t)}</p>`).join('')}</div>`
+  }).join('')
+}
+
+const pIn = (p, k, title, type = 'text', extra = '') => `<label class=field>${title}<input data-k="${k}" data-owner="envp" type="${type}" ${extra} value="${esc(p[k])}"></label>`
+
+/** 운동 환경 프로필: 만들기·고치기·지우기·바꾸기와 기구 고르기 */
+function envEditor() {
+  const { profiles: list, active } = profiles()
+  const add = `<div class=grid>${Object.entries(PLACES).map(([k, t]) => `<button class=soft data-action="env-new" data-place="${k}">+ ${t} 환경</button>`).join('')}</div>`
+  if (!active) return `<h1>운동 환경</h1><p class=sub>운동하는 곳마다 환경을 만들어 두면, 계획을 추천받거나 대체 운동을 찾을 때 그곳에서 쓸 수 있는 기구만 써요.</p>${add}`
+  const errors = checkProfile(active, list)
+  const tabs = list.length > 1 ? `<div class="row wrap">${list.map(p => `<button class="soft small ${p.id === active.id ? 'on' : ''}" aria-pressed="${p.id === active.id}" data-action="env-use" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div>` : ''
+  const modes = Object.entries(MODES).map(([k, t]) => `<label class=ask><input type=radio name=envmode data-k="mode" data-owner="envp" value="${k}" ${active.mode === k ? 'checked' : ''}>${t}</label>`).join('')
+  const places = `<label class=field>장소<select data-k="place" data-owner="envp">${Object.entries(PLACES).map(([k, t]) => `<option value="${k}" ${active.place === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`
+  const groups = [['집에 있는 물건', EQUIPMENT.filter(e => e.household)], ['운동기구', EQUIPMENT.filter(e => !e.household)]]
+  const gear = groups.map(([title, items]) => `<h3>${title}</h3><div class=equip>${items.map(e => equipCard(active, e)).join('')}</div>`).join('')
+  const off = active.wanted.filter(id => !active.available.includes(id))
+  return `<h1>운동 환경</h1><p class=sub>지금 쓰는 환경으로 계획을 추천하고 대체 운동을 찾아요. 환경을 바꾸거나 지워도 이미 확정한 계획과 기록은 그대로예요.</p>${tabs}
+<div class=card><div class=grid>${pIn(active, 'name', '이름')}${places}${pIn(active, 'minutes', `하루 운동 시간(분, ${MIN_MINUTES} 이상)`, 'number', 'min="0"')}</div>
+<p><b>운동 방식</b></p><div class="row wrap">${modes}</div><small>${{ bodyweight: '기구 없이 몸무게와 의자 같은 집 물건만 써요.', equipment: '기구를 쓰는 종목만 골라요. 맨몸 몸통 운동도 빠져요.', mixed: '맨몸 종목과 기구 종목을 함께 골라요.' }[active.mode]}</small>
+${errors.map(t => `<p class=warn-text>${esc(t)}</p>`).join('')}</div>
+<h2>기구 고르기</h2><p class=sub><b>사용 가능</b>은 이곳에 실제로 있는 기구, <b>쓰고 싶어요</b>는 그중 특히 쓰고 싶은 기구예요. 추천은 사용 가능한 기구만 쓰고, 쓰고 싶은 기구를 쓰는 종목을 먼저 골라요.</p>${off.length ? `<p class=warn-text>${esc(josa(off.map(equipName).join(', '), '은'))} 사용 가능으로 고르지 않아 추천에 쓰지 않아요.</p>` : ''}${gear}
+<h2>환경 관리</h2>${add}<button class="soft wide" data-action="env-delete">이 환경 지우기</button>`
+}
+
+function equipCard(p, e) {
+  const av = p.available.includes(e.id), wa = p.wanted.includes(e.id)
+  const uses = EXERCISES.filter(x => x.required.some(slot => slot.includes(e.id)) || x.optional.includes(e.id)).map(x => x.name)
+  return `<div class="equipcard ${av ? 'on' : ''}"><div class=pic>${e.img}</div><div class=grow><b>${esc(e.name)}</b><p class=sub>${esc(e.purpose)}</p><p class=sub>주요 부위 · ${e.areas.map(esc).join(', ')}</p>${uses.length ? `<details><summary>이 기구로 하는 종목 ${uses.length}개</summary><p class=sub>${uses.map(esc).join(', ')}</p></details>` : ''}<div class="row wrap"><label class=ask><input type=checkbox data-k="av_${e.id}" data-owner="envp" ${av ? 'checked' : ''}>사용 가능</label><label class=ask><input type=checkbox data-k="wa_${e.id}" data-owner="envp" ${wa ? 'checked' : ''}>쓰고 싶어요</label></div></div></div>`
 }

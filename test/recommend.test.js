@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { recommend, MIN_MINUTES } from '../web/src/domain/recommend.js'
+import { conditions, recommend, MIN_MINUTES } from '../web/src/domain/recommend.js'
 import { expand, estimate, checkDraft } from '../web/src/domain/plan.js'
-import { byName, gearAt, AREAS, EXERCISES } from '../web/src/domain/exercises.js'
+import { byName, gearFor, AREAS, EXERCISES } from '../web/src/domain/exercises.js'
 
 const input = (o = {}) => ({ age: 35, health: {}, goal: 'maintain', level: 1, weekdays: [0, 2, 4], minutes: 60, place: 'gym', gear: [], excluded: [], injuries: [], weeks: 12, start: '2027-03-01', ...o })
 
@@ -58,7 +58,7 @@ test('무작위 프로필 500개에서 기구·시간·제외·부상·휴식일
     const r = recommend(inp)
     if (r.status !== 'ok') continue
     ok++
-    const gear = gearAt(inp.place, inp.gear)
+    const cond = conditions(inp)
     const days = expand(r.draft)
     assert.ok(r.draft.pattern.some(s => s.type === 'rest'), '휴식일')
     r.draft.pattern.forEach((s, d) => { if (s.type !== 'rest') assert.ok(inp.weekdays.includes(d), '고른 요일만') })
@@ -66,7 +66,7 @@ test('무작위 프로필 500개에서 기구·시간·제외·부상·휴식일
       assert.ok(estimate(day) <= inp.minutes, `시간 ${estimate(day)} > ${inp.minutes}`)
       for (const name of [...day.items.map(i => i.name), ...(day.cardio ? [day.cardio.name] : [])]) {
         const e = byName(name)
-        assert.ok(e.gear.every(g => gear.includes(g)), `기구 ${name}`)
+        assert.ok(gearFor(e, cond.available, cond.mode) !== null, `기구 ${name}`)
         assert.ok(!inp.excluded.includes(name), `제외 ${name}`)
         assert.ok(!e.areas.some(a => inp.injuries.includes(a)), `부상 ${name}`)
         assert.ok(e.level <= inp.level, `난이도 ${name}`)
@@ -83,5 +83,5 @@ test('집에서 기구가 없으면 맨몸 종목만', () => {
   const r = recommend(input({ place: 'home', gear: [] }))
   const names = r.draft.pattern.flatMap(s => s.items.map(i => i.name))
   assert.ok(names.length)
-  for (const n of names) assert.deepEqual(byName(n).gear, ['none'], n)
+  for (const n of names) assert.ok(gearFor(byName(n), ['chair'], 'bodyweight') !== null, n)
 })

@@ -1,9 +1,9 @@
 // 앱 파일을 기기에 보관해 오프라인에서도 열리게 합니다.
 // 온라인이면 항상 새 파일을 먼저 받고, 실패할 때만 보관본을 씁니다.
-const CACHE = 'haru-v8'
+const CACHE = 'haru-v9'
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'src/styles.css', 'src/config.js', 'src/main.js', 'src/state.js',
   'src/data/plan-2027.js', 'src/domain/dates.js', 'src/domain/records.js', 'src/domain/migrate.js', 'src/storage/store.js',
-  'src/domain/nutrition.js', 'src/domain/screening.js', 'src/domain/profile.js', 'src/domain/exercises.js', 'src/domain/plan.js', 'src/domain/log.js', 'src/domain/stats.js', 'src/domain/progress.js', 'src/domain/recommend.js',
+  'src/domain/nutrition.js', 'src/domain/screening.js', 'src/domain/profile.js', 'src/domain/equipment.js', 'src/domain/text.js', 'src/domain/exercises.js', 'src/domain/plan.js', 'src/domain/log.js', 'src/domain/stats.js', 'src/domain/progress.js', 'src/domain/recommend.js',
   'src/ui/html.js', 'src/ui/views.js', 'src/ui/profile-view.js', 'src/ui/plan-view.js', 'src/ui/workout-view.js', 'src/ui/food-view.js', 'src/ui/stats-view.js', 'src/ui/sync-view.js', 'src/ui/auth-view.js', 'src/services/sync.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png']
 
 self.addEventListener('install', e => {
