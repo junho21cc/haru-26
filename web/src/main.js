@@ -26,6 +26,7 @@ import * as BA from './actions/budget.js'
 import * as IA from './actions/inventory.js'
 import * as MA from './actions/meals.js'
 import * as SA from './actions/shopping.js'
+import * as RA from './actions/recipes.js'
 import * as RV from './ui/recommend-view.js'
 import { rangeOf } from './domain/budget.js'
 import { P } from './data/plan-2027.js'
@@ -254,6 +255,13 @@ document.addEventListener('click', e => {
     'food-quick': () => FA.quick($('#qkcal').value, $('#qname').value),
     'meal-save': () => { FA.saveMeal($('#mealname').value); renderKeep() },
     'meal-put': () => FA.putMeal(el.dataset.key),
+    'rc-edit': () => { RA.edit(el.dataset.key); renderKeep() },
+    'rc-close': () => { RA.close(); renderKeep() },
+    'rc-line-add': () => { recipeInputs(); RA.addLine($('#rc-food').value, $('#rc-amount').value, $('#rc-unit').value); renderKeep() },
+    'rc-line-del': () => { recipeInputs(); RA.removeLine(+el.dataset.n); renderKeep() },
+    'rc-save': () => { recipeInputs(); if (RA.save()) renderKeep() },
+    'rc-remove': () => { const r = S.items[S.recipeEdit]; if (r && confirm(`'${r.name}' 레시피를 지울까요? 이미 먹은 기록은 그대로예요.`)) { RA.remove(S.recipeEdit); renderKeep() } },
+    'rc-eat': () => RA.eat(el.dataset.key, $(`#rc-amt-${CSS.escape(el.dataset.key)}`).value, $(`#rc-unit-${CSS.escape(el.dataset.key)}`).value),
     'meal-remove': () => { const m = S.items[el.dataset.key]; if (m && confirm(`'${m.name}'을(를) 지울까요?`)) { FA.removeMeal(el.dataset.key); renderKeep() } },
     'food-remove': () => FA.removeEntry(+el.dataset.n),
     'food-skip-stock': () => FA.skipStock(+el.dataset.n),
@@ -347,6 +355,7 @@ document.addEventListener('change', e => {
       if (el.dataset.slotToggle) { MA.toggleSlot(el.dataset.slotToggle, el.checked); renderKeep(); break }
       if (el.id === 'food-slot') { S.foodSlot = el.value; break }
       if (el.id === 'dt-food') { S.dietFood = el.value; renderKeep(); break }
+      if (el.id === 'rc-food') { recipeInputs(); S.recipeFood = el.value; renderKeep(); break }
       if (el.id === 'dt-slot') { S.dietSlot = el.value; break }
       if (el.dataset.shPacks) { SA.setPacks(el.dataset.shPacks, el.value); renderKeep(); break }
       if (el.dataset.shCheck) { SA.toggle(el.dataset.shCheck, el.checked); renderKeep(); break }
@@ -368,6 +377,13 @@ document.addEventListener('change', e => {
 })
 
 // ---------- 하루 기록 ----------
+
+/** 레시피 편집 칸의 글자 입력을 초안에 옮깁니다(다시 그리기 전에). */
+function recipeInputs() {
+  const d = S.recipeDraft
+  if (!d || !$('#rc-name')) return
+  d.name = $('#rc-name').value; d.servings = $('#rc-servings').value; d.cooked = $('#rc-cooked').value; d.steps = $('#rc-steps').value
+}
 
 /** 스크롤 위치를 지키며 다시 그립니다. */
 function renderKeep() {
