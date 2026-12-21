@@ -46,7 +46,7 @@ test('새 백업 형식으로 저장하고 다시 읽을 수 있다', () => {
   const data = fromLegacy(sampleLegacyRecords(), dates)
   const file = JSON.parse(JSON.stringify(toBackup(data, '2027-02-01T00:00:00.000Z')))
   assert.ok(isBackup(file))
-  assert.deepEqual(parseBackup(file, dates), { ...data, plans: [] })
+  assert.deepEqual(parseBackup(file, dates), { ...data, plans: [], items: {} })
 })
 
 test('잘못된 백업은 거부한다', () => {

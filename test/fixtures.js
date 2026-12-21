@@ -18,3 +18,10 @@ export function sampleLegacyRecords() {
   Object.assign(records, { 'buy0-1': true, 'buy3-5': false, plan0: '다음 달엔 걷기 늘리기', lastBackup: '2027-01-20' })
   return records
 }
+
+/** db/*.sql을 이름 순서대로 적용합니다(db/migrate.js와 같은 순서). */
+export async function applySchema(pg) {
+  const { readdirSync, readFileSync } = await import('node:fs')
+  const dir = new URL('../db/', import.meta.url)
+  for (const name of readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) await pg.exec(readFileSync(new URL(name, dir), 'utf8'))
+}

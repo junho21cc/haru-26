@@ -39,8 +39,9 @@ journalctl -u haru --since "7 days ago" -p err --no-pager | tail -20
 ### 배포할 때
 
 1. `sudo bash /opt/haru/deploy/ubuntu/backup.sh`로 즉시 백업
-2. `sudo bash /opt/haru/deploy/ubuntu/update.sh`
+2. `sudo bash /opt/haru/deploy/ubuntu/update.sh` (DB 마이그레이션을 먼저 적용하고 서버를 다시 시작합니다. 순서가 바뀌면 새 앱의 동기화가 DB 검사 조건에 막혀 실패합니다)
 3. 헬스 체크, 로그인, 기록 하나 저장·동기화 확인
+4. 기기 저장소 버전이 오른 배포(예: 6-0의 IndexedDB 2)는 열려 있는 **예전 탭을 모두 닫아야** 새 버전이 열립니다. 새 탭은 "잠시만요" 안내를 띄우고 기다립니다. 기록은 그대로입니다.
 
 ## 3. 장애 대응
 
@@ -64,6 +65,12 @@ sudo -u postgres dropdb haru_restore_test
 ```
 
 운영 DB(`haru`)에 직접 복원하는 것은 사용자 승인 후에만 합니다(먼저 현재 DB를 백업).
+
+### 연습 기록
+
+| 날짜 | 백업 파일 | 결과 | 걸린 시간 |
+| --- | --- | --- | --- |
+| (사용자가 VM에서 실행 후 기록) | | `app_users`·`records` 건수가 운영과 같은지 | |
 
 ## 5. 보안 점검
 

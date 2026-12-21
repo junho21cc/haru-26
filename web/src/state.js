@@ -13,6 +13,7 @@ export const S = {
   days: {},      // { 'YYYY-MM-DD': { 필드: 값 } }
   meta: {},      // 날짜에 속하지 않는 값: 장보기 체크, 월 계획, 마지막 백업일, 내 정보
   plans: [],     // 저장한 계획 버전. 비어 있으면 기존 26주 계획
+  items: {},     // 엔티티 문서 { '{종류}:{id}': { 필드: 값 } } (domain/entities.js)
   versions: [],  // 기존 계획을 포함한 버전 목록
   sys: {},       // 스키마 버전, 이전 정보
   today: '', start: 0, i: 0, tab: 0, health: false,

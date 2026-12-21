@@ -2,7 +2,7 @@
 //   node server/dev.js [포트]
 // 초대 코드는 dev-invite-code(실제 배포에서는 비밀 값 SIGNUP_CODE).
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
@@ -13,7 +13,9 @@ import { nodeHandler } from './http.js'
 const port = +(process.argv[2] || 8096)
 const origin = `http://localhost:${port}`
 const pg = new PGlite({ extensions: { pgcrypto } })
-await pg.exec(readFileSync(new URL('../db/001_init.sql', import.meta.url), 'utf8'))
+// db/*.sql을 이름 순서대로 모두 적용합니다(db/migrate.js와 같은 순서).
+const dbDir = new URL('../db/', import.meta.url)
+for (const name of readdirSync(dbDir).filter(f => f.endsWith('.sql')).sort()) await pg.exec(readFileSync(new URL(name, dbDir), 'utf8'))
 const config = { origin, signupCode: 'dev-invite-code' }
 const app = createApp({ db: pgliteDb(pg), config })
 createServer(nodeHandler({ app, webDir: fileURLToPath(new URL('../web/', import.meta.url)), origin, cache: 'no-store' }))
