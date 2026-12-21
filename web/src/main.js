@@ -19,7 +19,9 @@ import { num, lastSets } from './domain/records.js'
 import { exByDate } from './state.js'
 import * as WV from './ui/workout-view.js'
 import * as FV from './ui/food-view.js'
-import { MEALS, MAX_SETS, portion, copyMeals, mealState } from './domain/log.js'
+import { MEALS, MAX_SETS, copyMeals, mealState } from './domain/log.js'
+import * as FA from './actions/food.js'
+import { NUTRIENTS } from './domain/food.js'
 
 const $ = s => document.querySelector(s)
 let store, toastTimer
@@ -125,9 +127,10 @@ async function start() {
   let data = await store.load()
   if (!data) data = await migrate()
   Object.assign(S, { days: data.days, meta: data.meta, items: data.items || {}, sys: data.sys, syncState: data.sync || Sync.emptyState() })
-  bind({ store, setMeta, trackSync, render, toast })
+  bind({ store, setMeta, setDay, trackSync, render, renderKeep, toast })
   setPlans(data.plans)
   S.today = kstDate()
+  FA.migrateLegacyFoods()
   S.start = clampIndex(dates, S.today)
   S.i = S.start
   loginNotice()
@@ -158,6 +161,7 @@ const invalid = (el, k) => el.type == 'number' && (+el.value < 0 || k == 'sleep'
 document.addEventListener('input', e => {
   const el = e.target, k = el.dataset.k
   if (el.dataset.dk !== undefined && el.type !== 'checkbox' && el.tagName !== 'SELECT') return setDraft(el, false)
+  if (el.id === 'food-q') { S.foodQuery = el.value; $('#food-results').innerHTML = FV.foodResults(); return }
   if (!k) return
   if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
   const v = el.type == 'checkbox' ? el.checked : el.value
@@ -225,9 +229,18 @@ document.addEventListener('click', e => {
     water: () => { const ml = +el.dataset.ml; setDay('water', ml ? String(num(S.d.water) + ml) : ''); renderKeep() },
     'food-add': addFood,
     'food-recent': () => pushFood(structuredClone(FV.recent()[+el.dataset.n])),
-    'food-mine': () => { const f = (S.meta.foods || [])[+$('#myfood').value], a = num($('#myamount').value); a > 0 && f ? pushFood(portion(f, a)) : toast('먹은 양을 입력하세요.') },
+    'food-put': () => { const row = el.closest('.food-hit'); FA.putFood(el.dataset.key, row.querySelector('.amt').value, row.querySelector('.unit').value) },
+    'food-fav': () => { FA.toggleFav(el.dataset.key); $('#food-results').innerHTML = FV.foodResults() },
+    'food-edit': () => { S.foodEdit = el.dataset.key; S.foodManage = false; renderKeep() },
+    'food-edit-cancel': () => { S.foodEdit = null; renderKeep() },
+    'food-save': saveFoodForm,
+    'food-manage': () => { S.foodManage = !S.foodManage; S.foodEdit = null; renderKeep() },
+    'food-remove-item': () => { const f = S.items[el.dataset.key]; if (f && confirm(`'${f.name}'을(를) 숨길까요? 지난 기록은 그대로예요.`)) { FA.removeFood(el.dataset.key); renderKeep() } },
+    'food-quick': () => FA.quick($('#qkcal').value, $('#qname').value),
+    'meal-save': () => { FA.saveMeal($('#mealname').value); renderKeep() },
+    'meal-put': () => FA.putMeal(el.dataset.key),
+    'meal-remove': () => { const m = S.items[el.dataset.key]; if (m && confirm(`'${m.name}'을(를) 지울까요?`)) { FA.removeMeal(el.dataset.key); renderKeep() } },
     'food-remove': () => { const list = (S.d.foods || []).filter((_, n) => n !== +el.dataset.n); setDay('foods', list.length ? list : ''); renderKeep() },
-    'myfood-remove': () => { setMeta('foods', (S.meta.foods || []).filter((_, n) => n !== +el.dataset.n)); renderKeep() },
     'copy-meals': () => copyFrom(+el.dataset.back),
     period: () => { S.period = el.dataset.kind; render() },
     'auth-mode': () => { S.auth.mode = S.auth.mode === 'signup' ? 'login' : 'signup'; render() },
@@ -333,8 +346,21 @@ function addFood() {
     if (x !== '' && !(num(x) >= 0 && num(x) <= 20000)) return toast('영양값을 확인해 주세요.')
     f[k] = x === '' ? '' : num(x)
   }
-  if ($('#fsave').checked) { const { amount: _, ...base } = f; setMeta('foods', [...(S.meta.foods || []), { ...base, per: amount }]) }
+  if ($('#fsave').checked && !FA.saveTyped(f)) return
   pushFood(f)
+}
+
+/** 식품 편집 칸을 읽어 저장합니다. */
+function saveFoodForm() {
+  const v = id => $('#fe-' + id)?.value ?? ''
+  const form = { name: v('name'), brand: v('brand'), basis: v('basis'), basisUnit: v('basisUnit'), gPerMl: v('gPerMl'), units: {} }
+  for (const n of NUTRIENTS) form[n.key] = v(n.key).trim()
+  for (const i of [0, 1]) if (v('u' + i).trim()) form.units[v('u' + i).trim()] = v('v' + i)
+  const key = FA.saveFood(S.foodEdit === 'new' ? null : S.foodEdit, form)
+  if (!key) return
+  S.foodEdit = null
+  renderKeep()
+  toast('식품을 저장했어요.')
 }
 
 function copyFrom(back) {
@@ -465,7 +491,7 @@ function applyUpdates(updates) {
     if (!Object.values(S.days[d]).some(x => x !== '' && x !== false)) delete S.days[d]
     store.putDay(d, S.days[d] || {}).catch(() => {})
   }
-  if (meta) store.putMeta(S.meta).catch(() => {})
+  if (meta) { store.putMeta(S.meta).catch(() => {}); FA.migrateLegacyFoods() }
   if (plans) { store.putPlans(S.plans).catch(() => {}); S.i = Math.min(S.i, dates.length - 1); S.start = clampIndex(dates, S.today) }
 }
 
