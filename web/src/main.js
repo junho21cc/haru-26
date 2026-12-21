@@ -252,7 +252,9 @@ document.addEventListener('click', e => {
     'meal-save': () => { FA.saveMeal($('#mealname').value); renderKeep() },
     'meal-put': () => FA.putMeal(el.dataset.key),
     'meal-remove': () => { const m = S.items[el.dataset.key]; if (m && confirm(`'${m.name}'을(를) 지울까요?`)) { FA.removeMeal(el.dataset.key); renderKeep() } },
-    'food-remove': () => { const list = (S.d.foods || []).filter((_, n) => n !== +el.dataset.n); setDay('foods', list.length ? list : ''); renderKeep() },
+    'food-remove': () => FA.removeEntry(+el.dataset.n),
+    'food-skip-stock': () => FA.skipStock(+el.dataset.n),
+    'food-use-stock': () => FA.useStock(+el.dataset.n),
     'copy-meals': () => copyFrom(+el.dataset.back),
     'tx-type': () => { const d = S.txnDraft, flow = t => (t === 'income' ? 'income' : 'expense'); if (flow(d.type) !== flow(el.dataset.type)) { d.cat = ''; d.lines.forEach(l => (l.cat = '')) } d.type = el.dataset.type; refreshTxnForm() },
     'tx-split': () => { const d = S.txnDraft; d.split = true; d.lines[0].cat ||= d.cat; if (!d.lines[0].amount && !d.lines[0].list) d.lines[0].amount = d.amount; refreshTxnForm() },
@@ -381,10 +383,9 @@ function setMeal(k, v) {
   renderKeep()
 }
 
+/** 음식 하나 더하기. 새 기록 id를 주고, 내 식품이면 재고와 연결합니다(actions/food.js pushFoods). */
 function pushFood(f) {
-  if (!f) return
-  setDay('foods', [...(Array.isArray(S.d.foods) ? S.d.foods : []), f])
-  renderKeep()
+  if (f) FA.pushFoods([f])
 }
 
 function addFood() {
@@ -451,7 +452,7 @@ function copyFrom(back) {
   if (!c || !Object.keys(c).length) return toast('복사할 식단 기록이 없어요.')
   if ((S.d.foods?.length || MEALS.some(([k]) => S.d[k])) && !confirm('이날 식단 기록을 덮어쓸까요?')) return
   for (const [k] of MEALS) setDay(k, c[k] || '')
-  setDay('foods', c.foods || '')
+  FA.replaceFoods(c.foods || [])
   renderKeep()
   toast(`${+from.slice(5, 7)}월 ${+from.slice(8)}일 식단을 복사했어요.`)
 }

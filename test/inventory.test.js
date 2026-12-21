@@ -90,3 +90,67 @@ test('거래 품목 → 배치: 식비 품목만, 한 번만', () => {
   assert.deepEqual(lines.map(l => [l.txn, l.line, l.name, l.amount]), [['txn:t1', 0, '닭가슴살', 27273]])
   assert.equal(linkableLines([t], { 'batch:buy.t1.0': {} }, cats, '2026-12-10').length, 0, '이미 넣은 품목')
 })
+
+// ---------- 6-5: 먹은 음식 → 재고 차감 ----------
+import { amountIn, linkEntry, eatMoveId, entryMoveKeys, freshEntry, intakeCost } from '../web/src/domain/inventory.js'
+import { portionOf } from '../web/src/domain/food.js'
+
+const RICE = { name: '즉석밥', basis: 210, basisUnit: 'g', kcal: 315, units: { 개: 210 } }
+const riceStock = (moves = {}) => stock({
+  'batch:old': { food: 'food:rice', name: '즉석밥', unit: '개', qty: 24, cost: 24000, bought: '2027-01-01', expires: '2027-03-01' },
+  'batch:new': { food: 'food:rice', name: '즉석밥', unit: '개', qty: 24, cost: 21600, bought: '2027-01-08', expires: '2027-02-01' },
+  'move:x': { batch: 'batch:new', kind: 'eat', delta: -22, date: '2027-01-09' },
+  ...moves,
+}, T)
+
+test('먹은 단위 → 재고 단위', () => {
+  assert.equal(amountIn(RICE, 420, 'g', '개'), 2)
+  assert.equal(amountIn(RICE, 1, '개', 'g'), 210)
+  assert.equal(amountIn(RICE, 1, '개', '개'), 1)
+  assert.equal(amountIn(RICE, 100, 'ml', '개'), null, 'g↔mL 환산 없음')
+  assert.equal(amountIn({ basis: 100, basisUnit: 'g' }, 100, 'g', '개'), null)
+})
+
+test('기록 → FEFO 차감 계획, 정해진 id, 배치별 원가', () => {
+  const entry = { ...portionOf(RICE, 3, '개', 'food:rice'), id: 'e1' }
+  const r = linkEntry(entry, RICE, riceStock(), T, 1)
+  assert.deepEqual(r.inv.take, [{ b: 'batch:new', q: 2 }, { b: 'batch:old', q: 1 }])
+  assert.equal(r.inv.cost, 2 * 900 + 1000)
+  assert.equal(r.inv.short, 0)
+  assert.deepEqual(r.moves.map(m => m.id), ['eat.e1.1.new', 'eat.e1.1.old'])
+  assert.deepEqual(r.moves.map(m => m.fields.delta), [-2, -1])
+  assert.deepEqual(entryMoveKeys({ ...entry, inv: r.inv }), ['move:eat.e1.1.new', 'move:eat.e1.1.old'])
+  // 같은 기록을 다시 계산해도 같은 id → 저장은 한 번(Items.add가 정해진 id면 다시 만들지 않음)
+  assert.deepEqual(linkEntry(entry, RICE, riceStock(), T, 1).moves.map(m => m.id), r.moves.map(m => m.id))
+  assert.equal(eatMoveId('e1', 2, 'batch:buy.t1.0'), 'eat.e1.2.buy.t1.0', '다시 뺄 때는 버전이 바뀜')
+})
+
+test('차감 적용 → 되돌리기(지움 표시)면 원래 배치로 복원', () => {
+  const entry = { ...portionOf(RICE, 3, '개', 'food:rice'), id: 'e1' }
+  const r = linkEntry(entry, RICE, riceStock(), T, 1)
+  const applied = Object.fromEntries(r.moves.map(m => ['move:' + m.id, m.fields]))
+  const after = riceStock(applied)
+  assert.deepEqual(after.map(b => [b.key, b.state.left]), [['batch:old', 23]], 'new는 다 써서 목록에서 빠짐')
+  const undone = Object.fromEntries(Object.entries(applied).map(([k, v]) => [k, { ...v, deleted: true }]))
+  assert.deepEqual(riceStock(undone).map(b => [b.key, b.state.left]), [['batch:new', 2], ['batch:old', 24]])
+})
+
+test('재고 부족·단위 불가·재고 없음·소비기한 지남', () => {
+  const big = linkEntry({ ...portionOf(RICE, 30, '개', 'food:rice'), id: 'e2' }, RICE, riceStock(), T)
+  assert.equal(big.inv.short, 4, '기록은 하고 모자란 양만 표시')
+  const ml = linkEntry({ name: '즉석밥', amount: 100, unit: 'ml', src: 'food:rice', id: 'e3' }, RICE, riceStock(), T)
+  assert.deepEqual([ml.inv.why, ml.moves.length], ['unit', 0])
+  assert.equal(linkEntry({ name: '라면', amount: 1, unit: '개', src: 'food:ramen', id: 'e4' }, RICE, riceStock(), T), null)
+  const late = linkEntry({ ...portionOf(RICE, 1, '개', 'food:rice'), id: 'e5' }, RICE, riceStock(), '2027-02-10')
+  assert.deepEqual([late.inv.take[0].b, late.inv.expired], ['batch:old', 1], '2/1 지난 배치는 빼지 않음')
+})
+
+test('복사할 때 새 기록, 하루 섭취 원가는 결제액과 따로', () => {
+  assert.deepEqual(Object.keys(freshEntry({ name: 'a', id: 'x', inv: { v: 1 } })), ['name'])
+  const day = [
+    { inv: { take: [{ b: 'batch:a', q: 2 }], cost: 1800, short: 0 } },
+    { inv: { take: [{ b: 'batch:b', q: 1 }], cost: null, short: 0.5 } },
+    { inv: { v: 1, skipped: true } }, { inv: { v: 1, why: 'unit' } }, { name: '외식' },
+  ]
+  assert.deepEqual(intakeCost(day), { cost: 1800, unknown: 1, short: 1, linked: 2 })
+})
