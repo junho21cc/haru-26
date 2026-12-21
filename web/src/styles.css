@@ -8,3 +8,4 @@ header button,.save{white-space:nowrap}header b{display:flex;align-items:center;
 .chips{display:flex;flex-wrap:wrap;gap:2px 14px}.chips label.ask{padding:2px 0}
 .food-hit .amt{width:72px}.food-hit .unit{width:auto}.food-hit .star{min-width:36px}.editor{background:#fafbf9}table.nutri{width:100%;font-size:14px}table.nutri td{padding:2px 4px}
 .grid.four{grid-template-columns:repeat(4,1fr)}.split-line{border-top:1px solid #edf0ea;padding-top:6px}.cat-row input{flex:1;min-width:0}.cat-row.sub{padding-left:18px}
+.bline{display:block}.bline progress{width:100%;display:block;margin:4px 0}
