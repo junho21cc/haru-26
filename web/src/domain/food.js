@@ -6,11 +6,12 @@
 //     값이 없으면 키가 없습니다(미입력). 0은 실제 0입니다.
 //   units { 단위: 기준 단위로 몇 } 식품별 단위. 예: 기준이 g인 즉석밥 { 개: 210 }
 //   gPerMl 1ml가 몇 g인지(선택). 없으면 g과 ml를 서로 바꾸지 않습니다.
-//   fav 즐겨찾기 · allergens [알레르기] · source 'user' | 'legacy'(예전 내 음식에서 옮김) · legacyIndex
+//   fav 즐겨찾기 · allergens [알레르기 표시] · allergenChecked 알레르기 표시를 확인함 · source 'user' | 'legacy'(예전 내 음식에서 옮김) · legacyIndex
 //
 // 하루 기록의 음식(foods 목록)은 먹을 때의 값을 복사해 둡니다. 식품을 고쳐도 지난 기록은 그대로입니다.
 //   { name, amount, unit, kcal, protein, carb, fat, sodium, (상세 영양), src: 식품 키, basis: '100g' }
 //   기본 영양의 미입력은 ''(예전 형식과 같음), 상세 영양의 미입력은 키 없음.
+import { ALLERGENS } from './life.js'
 
 export const NUTRIENTS = [
   { key: 'kcal', label: '열량', unit: 'kcal', basic: true },
@@ -153,6 +154,12 @@ export function foodFromForm(form) {
   const g = form.gPerMl === '' || form.gPerMl == null ? null : Number(form.gPerMl)
   if (g !== null && !(g > 0.2 && g < 3)) problems.push('1mL당 g은 0.2~3 사이로 입력해 주세요.')
   fields.gPerMl = g
+  // 알레르기 표시(식품 편집에서 보낼 때만). 하나라도 고르거나 "확인함"을 체크하면 확인한 식품으로 봅니다(추천의 안전 제약).
+  if (Array.isArray(form.allergens)) {
+    const marked = [...new Set(form.allergens.filter(a => ALLERGENS.includes(a)))]
+    fields.allergens = marked.length ? marked : null
+    fields.allergenChecked = marked.length || form.allergenChecked ? true : null
+  }
   return { fields, problems: [...new Set(problems)] }
 }
 
