@@ -3,7 +3,8 @@ import { S, dates } from '../state.js'
 import { ctx } from './context.js'
 import * as Items from './items.js'
 import * as FA from './food.js'
-import { portionOf } from '../domain/food.js'
+import { portionOf, toBasis } from '../domain/food.js'
+import { portionFor } from '../domain/recommend-diet.js'
 import { slots, stateKey, slotState, slotProblems, dietFor, editTarget, withSlotItems, planned, MAX_SLOT_ITEMS } from '../domain/meals.js'
 
 export const mySlots = (opts) => slots(S.items, opts)
@@ -104,4 +105,52 @@ export function copyDay(from, to) {
   const changes = {}
   for (const d of to) if (d !== from) changes['d' + d] = src ? structuredClone(src) : null
   if (Object.keys(changes).length) Items.update(key, changes)
+}
+
+// ---------- 추천 적용 (6-8) ----------
+
+/**
+ * 추천 초안을 내 식단의 그 요일에 넣습니다. 초안에 있는 끼니만 바꾸고 다른 끼니는 그대로입니다.
+ * draft: recommendDay 결과의 draft [{ slot, items: [{ food, amount, unit }] }]
+ */
+export function applyDraft(day, draft) {
+  const key = target()
+  if (!key) return false
+  const field = 'd' + day
+  let doc = S.items[key][field] || {}
+  for (const m of draft) {
+    const list = m.items.map(it => S.items[it.food] && portionOf(S.items[it.food], it.amount, it.unit, it.food)).filter(Boolean)
+    doc = withSlotItems({ [field]: doc }, field, m.slot, list) || {}
+  }
+  Items.update(key, { [field]: Object.keys(doc).length ? doc : null })
+  return true
+}
+
+/** 내 식단 전체에서 한 식품을 다른 식품으로 바꿉니다. 같은 단백질(단백질원) 또는 같은 열량이 되게 양을 맞춥니다. */
+export function replaceInDiet(fromKey, toKey, nutrient) {
+  const a = S.items[fromKey], b = S.items[toKey]
+  if (!a || !b) return 0
+  const key = target()
+  if (!key) return 0
+  const doc = S.items[key], changes = {}
+  let n = 0
+  for (let d = 0; d < 7; d++) {
+    const day = doc['d' + d]
+    if (!day) continue
+    const next = {}
+    for (const [slot, list] of Object.entries(day)) {
+      next[slot] = list.map(e => {
+        if (e.src !== fromKey) return e
+        const basis = toBasis(a, e.amount, e.unit)
+        if (basis === null) return e
+        const want = Number(a[nutrient]) / (Number(a.basis) || 1) * basis
+        const p = portionFor(b, want / (Number(b[nutrient]) / (Number(b.basis) || 1)))
+        n++
+        return portionOf(b, p.amount, p.unit, toKey) || e
+      })
+    }
+    changes['d' + d] = next
+  }
+  if (n) Items.update(key, changes)
+  return n
 }
