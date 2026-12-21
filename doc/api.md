@@ -18,6 +18,8 @@
 
 작업 형식은 `{ operationId, kind: 'day' | 'meta' | 'plans', key, baseRevision, changes }`입니다. 필드 값은 웹의 `isField`(`web/src/domain/migrate.js`)로 검사합니다. 충돌이면 `conflicts: { 필드: 서버 값 }`과 현재 `revision`을 돌려줍니다. 아래 2절의 자료별 경로는 정규화한 테이블을 만들 때 구현합니다.
 
+> **2026-12-21 재설계:** 저장 결정 D6 권장안(엔티티 문서)을 따르면 개인 기록은 2절의 자료별 경로를 만들지 않고 `/sync`로 주고받습니다. 새로 만드는 경로는 아래 5절뿐입니다. 2절은 관계형 표로 바꿀 때(B안)의 초안으로 남깁니다.
+
 ## 1. 공통 규칙
 
 - 기본 경로는 `/api/v1`, 본문은 JSON, 필드 이름은 `camelCase`입니다.
@@ -168,3 +170,25 @@ If-Match: "3"
 - 외부 API가 멈춰도 내 음식과 이미 저장한 음식은 검색됩니다.
 
 구현할 때 이 초안을 OpenAPI 파일로 옮기고, 요청·응답 검증 스키마와 같은 원본에서 생성합니다.
+
+## 5. 6단계에 더할 경로 `설계`
+
+| 메서드 | 경로 | 설명 |
+| --- | --- | --- |
+| GET | `/api/v1/foods/search?q=&maker=&page=` | 공공 식품영양성분 DB 대리 검색. 로그인 필요, 사용자별 분당 30회 제한. 응답 `{ items: [{ source: 'mfds', code, name, maker, category, basis: { amount, unit }, nutrients: { kcal, protein_g, ... }, sourceDate }], cached, upstream: 'ok' \| 'unavailable' }`. 검색어 외 개인정보를 외부로 보내지 않음 |
+| GET | `/api/v1/foods/barcode/{code}` | 6-9. 식품안전나라 C005 → 품목보고번호 → 영양 DB. 없으면 404 |
+| POST | `/sync/push` (확장) | `kind: 'item'`, `key: '{종류}:{uuid}'`. 종류: `food`, `txn`, `txnItem`, `account`, `category`, `budget`, `recurring`, `batch`, `move`, `recipe`, `shopList`. 삭제는 `deleted: true` |
+
+### 서버 검사 (엔티티 문서)
+
+- 종류별 필드 형식(숫자 범위, 금액 정수, 날짜 형식)은 웹과 서버가 같은 검사 함수(`domain/`)를 씁니다. 서버가 거부하면 `rejected`와 이유를 돌려주고, 앱은 그 기록을 "저장 실패"로 표시해 입력값을 보존합니다.
+- 거래 합계 일치처럼 **여러 필드에 걸친 검사**는 한 문서 안에서 끝나도록 모델을 잡습니다(거래 문서에 품목 배열을 포함하는 방식을 구현 때 비교).
+- 결정적 ID(재고 차감)는 형식만 확인하고 그대로 받습니다.
+
+### 오류와 장애
+
+| 상황 | 응답 | 앱 동작 |
+| --- | --- | --- |
+| 공공 API 시간 초과·한도 초과 | 200 `upstream: 'unavailable'` + 캐시 결과 | 내 식품·캐시만 보여 주고 직접 등록 안내 |
+| 서비스 키 없음 | 503 `food_search_disabled` | 검색 창에 "공공 DB 검색이 꺼져 있어요" |
+| 서버 종료·네트워크 끊김 | — | 기기에 저장, 대기열 유지, 다시 연결되면 전송 |
