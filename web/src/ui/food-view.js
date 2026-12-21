@@ -6,6 +6,7 @@ import { num } from '../domain/records.js'
 import { icon, esc, check, field, link } from './html.js'
 import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor } from '../domain/food.js'
 import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
+import { inventory } from './inventory-view.js'
 
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 const STATES = { plan: '계획대로', changed: '바꿔 먹음', skip: '안 먹음' }
@@ -47,7 +48,7 @@ export function food() {
 <div class=grid><button class=soft data-action="copy-meals" data-back="1">전날 식단 복사</button><button class=soft data-action="copy-meals" data-back="7">지난주 같은 요일 복사</button></div>
 <div class=card>${check('foodDone', '<b>이날 식단 기록 마침</b>')}<small>마친 날만 평균 섭취 통계에 들어가요.</small></div>`
   return `<h1>하루 식단</h1>${future ? '' : `<div class=card id=intake>${intakeCard()}</div>`}${meals}${logs}
-<p class=muted>${esc(r[11])}</p><button class="soft wide" data-go="3">이번 주 장보기 ${icon(5)}</button>${dates[0] === '2027-01-01' && i < 182 ? link(27100102, 'A' + (4 + i % 7), '식단 원본') : ''}`
+<p class=muted>${esc(r[11])}</p><button class="soft wide" data-go="3">이번 주 장보기 ${icon(5)}</button>${dates[0] === '2027-01-01' && i < 182 ? link(27100102, 'A' + (4 + i % 7), '식단 원본') : ''}${inventory()}`
 }
 
 const num1 = x => (Math.round(x * 10) / 10).toLocaleString('ko-KR')

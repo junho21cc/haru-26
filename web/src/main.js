@@ -23,6 +23,7 @@ import { MEALS, MAX_SETS, copyMeals, mealState } from './domain/log.js'
 import * as FA from './actions/food.js'
 import * as LA from './actions/ledger.js'
 import * as BA from './actions/budget.js'
+import * as IA from './actions/inventory.js'
 import { rangeOf } from './domain/budget.js'
 import { P } from './data/plan-2027.js'
 import * as MV from './ui/money-view.js'
@@ -169,7 +170,7 @@ document.addEventListener('input', e => {
   if (el.dataset.dk !== undefined && el.type !== 'checkbox' && el.tagName !== 'SELECT') return setDraft(el, false)
   if (el.dataset.tx) { S.txnDraft[el.dataset.tx] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
   if (el.dataset.line !== undefined) { S.txnDraft.lines[+el.dataset.line][el.dataset.lk] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
-  if (el.dataset.acc || el.dataset.cat) return
+  if (el.dataset.acc || el.dataset.cat || el.dataset.loc || el.dataset.inv || el.id?.startsWith('inv-')) return
   if (el.id === 'food-q') { S.foodQuery = el.value; $('#food-results').innerHTML = FV.foodResults(); $('#public-foods').innerHTML = FV.publicResults(); return }
   if (!k) return
   if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
@@ -271,6 +272,13 @@ document.addEventListener('click', e => {
     'rc-stop': () => { if (confirm('이 반복 결제를 멈출까요? 지난 결제는 그대로예요.')) { BA.stopRecurring(el.dataset.key); renderKeep() } },
     'rc-pay': () => settleRecurring(el, 'paid'),
     'rc-skip': () => settleRecurring(el, 'skipped'),
+    'inv-add': () => { const v = id => $('#inv-' + id)?.value ?? ''; if (IA.addBatch({ link: v('link'), food: v('food'), name: v('name'), qty: v('qty'), unit: v('unit'), cost: v('cost'), bought: v('bought'), expires: v('expires'), location: v('loc') })) { S.invAdd = false; toast('재고에 넣었어요.'); renderKeep() } },
+    'inv-move': () => { const box = el.closest('[data-batch]'), f = n => box.querySelector(`[data-inv="${n}"]`)?.value ?? ''; if (IA.addMove(box.dataset.batch, f('kind'), f('amount'), f('date'), f('note'))) renderKeep() },
+    'inv-open': () => { const box = el.closest('[data-batch]'); IA.openBatch(box.dataset.batch, S.today); renderKeep() },
+    'inv-relocate': () => { const box = el.closest('[data-batch]'); IA.relocate(box.dataset.batch, box.querySelector('[data-inv="loc"]').value); renderKeep() },
+    'inv-remove': () => { const box = el.closest('[data-batch]'), b = S.items[box.dataset.batch]; if (b && confirm(`'${b.name}' 묶음을 잘못 넣은 것으로 지울까요? 가계부 거래는 그대로예요.`)) { IA.removeBatch(box.dataset.batch); renderKeep() } },
+    'inv-undo': () => { if (confirm('이 기록을 되돌릴까요? 수량이 다시 늘어나요.')) { IA.undoMove(el.dataset.key); renderKeep() } },
+    'loc-add': () => { if (IA.addLocation($('#loc-name').value)) renderKeep() },
     'ledger-migrate': () => { if (!confirm('옛 하루 합계를 거래로 옮길까요? 원래 기록은 지우지 않아요.')) return; const n = LA.migrateLegacy(); toast(`${n}건을 거래로 옮겼어요.`); renderKeep() },
     'acc-add': () => { if (LA.addAccount($('#acc-name').value, $('#acc-kind').value)) renderKeep() },
     'acc-hide': () => { if (confirm('이 계좌를 숨길까요? 지난 거래는 그대로예요.')) { LA.hideAccount(el.dataset.key); renderKeep() } },
@@ -305,6 +313,7 @@ document.addEventListener('change', e => {
     case undefined:
       if (el.dataset.acc) { LA.setOpening(el.dataset.acc, el.value); renderKeep(); break }
       if (el.dataset.cat) { LA.renameCategory(el.dataset.cat, el.value); renderKeep(); break }
+      if (el.dataset.loc) { IA.renameLocation(el.dataset.loc, el.value); renderKeep(); break }
       if (el.dataset.dk !== undefined && (el.type === 'checkbox' || el.tagName === 'SELECT')) setDraft(el, true)
       break
     case 'pick-date': if (dates.includes(el.value)) go(S.tab, dates.indexOf(el.value)); break
