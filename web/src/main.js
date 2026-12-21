@@ -1,6 +1,6 @@
 // 앱 시작, 저장, 이벤트 처리.
 import { S, dates, select, mon, setPlans, legacyDates, refreshEx, planOf } from './state.js'
-import { kstDate, clampIndex } from './domain/dates.js'
+import { kstDate, clampIndex, weekday } from './domain/dates.js'
 import { LEGACY_KEY, SCHEMA_VERSION, fromLegacy, toLegacy, toBackup, parseBackup } from './domain/migrate.js'
 import { openStore } from './storage/store.js'
 import * as V from './ui/views.js'
@@ -19,11 +19,12 @@ import { num, lastSets } from './domain/records.js'
 import { exByDate } from './state.js'
 import * as WV from './ui/workout-view.js'
 import * as FV from './ui/food-view.js'
-import { MEALS, MAX_SETS, copyMeals, mealState } from './domain/log.js'
+import { MEALS, MAX_SETS, copyMeals } from './domain/log.js'
 import * as FA from './actions/food.js'
 import * as LA from './actions/ledger.js'
 import * as BA from './actions/budget.js'
 import * as IA from './actions/inventory.js'
+import * as MA from './actions/meals.js'
 import { rangeOf } from './domain/budget.js'
 import { P } from './data/plan-2027.js'
 import * as MV from './ui/money-view.js'
@@ -170,7 +171,7 @@ document.addEventListener('input', e => {
   if (el.dataset.dk !== undefined && el.type !== 'checkbox' && el.tagName !== 'SELECT') return setDraft(el, false)
   if (el.dataset.tx) { S.txnDraft[el.dataset.tx] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
   if (el.dataset.line !== undefined) { S.txnDraft.lines[+el.dataset.line][el.dataset.lk] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
-  if (el.dataset.acc || el.dataset.cat || el.dataset.loc || el.dataset.inv || el.id?.startsWith('inv-')) return
+  if (el.dataset.acc || el.dataset.cat || el.dataset.loc || el.dataset.inv || el.id?.startsWith('inv-') || el.dataset.slot || el.dataset.slotToggle || ['food-slot', 'slot-name'].includes(el.id) || el.id?.startsWith('dt-')) return
   if (el.id === 'food-q') { S.foodQuery = el.value; $('#food-results').innerHTML = FV.foodResults(); $('#public-foods').innerHTML = FV.publicResults(); return }
   if (!k) return
   if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
@@ -235,7 +236,7 @@ document.addEventListener('click', e => {
     'set-status': () => { setDay('status', S.d.status === el.dataset.status ? '' : el.dataset.status); renderKeep() },
     progress: () => decide(el.dataset.name, el.dataset.decision),
     'timer-stop': () => { S.timerEnd = 0; tick() },
-    meal: () => setMeal(+el.dataset.k, el.dataset.v),
+    meal: () => MA.setSlot('meal' + el.dataset.k, el.dataset.v),
     water: () => { const ml = +el.dataset.ml; setDay('water', ml ? String(num(S.d.water) + ml) : ''); renderKeep() },
     'food-add': addFood,
     'food-recent': () => pushFood(structuredClone(FV.recent()[+el.dataset.n])),
@@ -281,6 +282,17 @@ document.addEventListener('click', e => {
     'inv-remove': () => { const box = el.closest('[data-batch]'), b = S.items[box.dataset.batch]; if (b && confirm(`'${b.name}' 묶음을 잘못 넣은 것으로 지울까요? 가계부 거래는 그대로예요.`)) { IA.removeBatch(box.dataset.batch); renderKeep() } },
     'inv-undo': () => { if (confirm('이 기록을 되돌릴까요? 수량이 다시 늘어나요.')) { IA.undoMove(el.dataset.key); renderKeep() } },
     'loc-add': () => { if (IA.addLocation($('#loc-name').value)) renderKeep() },
+    slot: () => MA.setSlot(el.dataset.id, el.dataset.v),
+    'slot-edit': () => { S.slotEdit = !S.slotEdit; renderKeep() },
+    'slot-add': () => { if (MA.addSlot($('#slot-name').value)) renderKeep() },
+    'slot-hide': () => { MA.hideSlot(el.dataset.id); renderKeep() },
+    'diet-edit': () => { S.dietEdit = !S.dietEdit; renderKeep() },
+    'diet-start': () => { MA.startDiet(); S.dietEdit = true; renderKeep() },
+    'diet-stop': () => { if (confirm('오늘부터 내 식단을 쓰지 않고 기본 계획 식단으로 돌아갈까요? 지난 기록은 그대로예요.')) { MA.stopDiet(); renderKeep() } },
+    'diet-day': () => { S.dietDay = +el.dataset.n; renderKeep() },
+    'diet-add': () => { const day = S.dietDay ?? weekday(dates[S.i]); MA.addPlanned(day, $('#dt-slot').value, $('#dt-food').value, $('#dt-amount').value, $('#dt-unit').value); renderKeep() },
+    'diet-remove': () => { MA.removePlanned(S.dietDay ?? weekday(dates[S.i]), el.dataset.slot, +el.dataset.n); renderKeep() },
+    'diet-copy': () => { const day = S.dietDay ?? weekday(dates[S.i]), to = el.dataset.to === 'all' ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4]; if (confirm(`${'월화수목금토일'[day]}요일 식단을 ${el.dataset.to === 'all' ? '매일' : '평일'}로 복사할까요? 그 요일들의 지금 계획은 바뀌어요.`)) { MA.copyDay(day, to); renderKeep() } },
     'ledger-migrate': () => { if (!confirm('옛 하루 합계를 거래로 옮길까요? 원래 기록은 지우지 않아요.')) return; const n = LA.migrateLegacy(); toast(`${n}건을 거래로 옮겼어요.`); renderKeep() },
     'acc-add': () => { if (LA.addAccount($('#acc-name').value, $('#acc-kind').value)) renderKeep() },
     'acc-hide': () => { if (confirm('이 계좌를 숨길까요? 지난 거래는 그대로예요.')) { LA.hideAccount(el.dataset.key); renderKeep() } },
@@ -316,6 +328,11 @@ document.addEventListener('change', e => {
       if (el.dataset.acc) { LA.setOpening(el.dataset.acc, el.value); renderKeep(); break }
       if (el.dataset.cat) { LA.renameCategory(el.dataset.cat, el.value); renderKeep(); break }
       if (el.dataset.loc) { IA.renameLocation(el.dataset.loc, el.value); renderKeep(); break }
+      if (el.dataset.slot) { MA.renameSlot(el.dataset.slot, el.value); renderKeep(); break }
+      if (el.dataset.slotToggle) { MA.toggleSlot(el.dataset.slotToggle, el.checked); renderKeep(); break }
+      if (el.id === 'food-slot') { S.foodSlot = el.value; break }
+      if (el.id === 'dt-food') { S.dietFood = el.value; renderKeep(); break }
+      if (el.id === 'dt-slot') { S.dietSlot = el.value; break }
       if (el.dataset.dk !== undefined && (el.type === 'checkbox' || el.tagName === 'SELECT')) setDraft(el, true)
       break
     case 'pick-date': if (dates.includes(el.value)) go(S.tab, dates.indexOf(el.value)); break
@@ -373,14 +390,6 @@ function decide(name, decision) {
   setMeta('progress', { ...(S.meta.progress || {}), [name]: { at: S.today, decision, rule, action, from, to, basedOn, version } })
   renderKeep()
   toast(decision === 'apply' ? '적용했어요. 목표로 표시돼요.' : '지금 그대로 유지해요.')
-}
-
-function setMeal(k, v) {
-  // 같은 버튼을 다시 누르면 선택을 지웁니다. 이전 앱의 끼니 체크는 새 상태로 옮깁니다.
-  const [key, legacy] = MEALS[k]
-  setDay(key, mealState(S.d, k) === v ? '' : v)
-  if (S.d[legacy]) setDay(legacy, false)
-  renderKeep()
 }
 
 /** 음식 하나 더하기. 새 기록 id를 주고, 내 식품이면 재고와 연결합니다(actions/food.js pushFoods). */
@@ -450,8 +459,10 @@ function copyFrom(back) {
   const from = dates[S.i - back]
   const c = from && copyMeals(S.days[from])
   if (!c || !Object.keys(c).length) return toast('복사할 식단 기록이 없어요.')
-  if ((S.d.foods?.length || MEALS.some(([k]) => S.d[k])) && !confirm('이날 식단 기록을 덮어쓸까요?')) return
+  const extra = k => k.startsWith('meal_')
+  if ((S.d.foods?.length || MEALS.some(([k]) => S.d[k]) || Object.keys(S.d).some(k => extra(k) && S.d[k])) && !confirm('이날 식단 기록을 덮어쓸까요?')) return
   for (const [k] of MEALS) setDay(k, c[k] || '')
+  for (const k of new Set([...Object.keys(S.d), ...Object.keys(c)])) if (extra(k)) setDay(k, c[k] || '')
   FA.replaceFoods(c.foods || [])
   renderKeep()
   toast(`${+from.slice(5, 7)}월 ${+from.slice(8)}일 식단을 복사했어요.`)

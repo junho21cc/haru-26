@@ -3,8 +3,8 @@
 // 운동  w{종목}{세트} 중량 · r{종목}{세트} 반복 · c{종목}{세트} 세트 완료 · pain{종목} 종목 통증
 //       status 'done' | 'partial' | 'skip' · min 운동 시간 · intensity 강도(1~10) · cardio 유산소 분 · cardioKm 거리 · note 운동 메모
 //       set{종목} 이전 앱의 종목 완료 체크
-// 식단  meal0~2 'plan' | 'changed' | 'skip' (아침·점심·저녁) · time06:30 등 이전 앱의 끼니 체크
-//       foods [{ name, amount, unit, kcal, protein, carb, fat, sodium }] · water mL · foodDone 기록 마침
+// 식단  meal0~2 'plan' | 'changed' | 'skip' (아침·점심·저녁) · meal_{끼니 id} 간식·운동 전후·직접 만든 끼니 · time06:30 등 이전 앱의 끼니 체크
+//       foods [{ name, amount, unit, kcal, protein, carb, fat, sodium, id, src, slot 끼니, plan 계획에서 복사한 끼니, inv 재고 차감 }] · water mL · foodDone 기록 마침
 // 몸·생활  kg · fat 체지방률 · muscle 골격근량 · waist · sleep · fatigue 피로도(1~5) · mood 컨디션(1~5) · pain 통증 메모 · dayNote 하루 메모
 import { num, isFilled } from './records.js'
 
@@ -53,7 +53,9 @@ export const mealState = (e, k) => e[MEALS[k][0]] || (e[MEALS[k][1]] ? 'plan' : 
  * planKcal·planProtein은 그날 계획 식단의 하루 추정치. 영양값이 빈 음식은 missing으로 셉니다.
  */
 export function intake(e = {}, plan = {}) {
-  const planned = [0, 1, 2].filter(k => mealState(e, k) === 'plan').length / 3
+  // "계획대로" 누를 때 사용자 식단의 음식을 복사한 끼니(plan 표시가 있는 음식)는 추정치를 넣지 않습니다(이중 계산 방지).
+  const copied = new Set((Array.isArray(e.foods) ? e.foods : []).map(f => f?.plan).filter(Boolean))
+  const planned = [0, 1, 2].filter(k => mealState(e, k) === 'plan' && !copied.has(MEALS[k][0])).length / 3
   const sum = { kcal: num(plan.kcal) * planned, protein: num(plan.protein) * planned, carb: 0, fat: 0, sodium: 0, missing: 0, fromPlan: planned > 0 }
   for (const f of Array.isArray(e.foods) ? e.foods : []) {
     for (const k of ['kcal', 'protein', 'carb', 'fat', 'sodium']) {
@@ -74,6 +76,7 @@ export function portion(food, amount) {
 export function copyMeals(from = {}) {
   const out = {}
   for (const k of [0, 1, 2]) { const s = mealState(from, k); if (s) out[MEALS[k][0]] = s }
+  for (const [k, v] of Object.entries(from)) if (k.startsWith('meal_') && v) out[k] = v // 간식·운동 전후·직접 만든 끼니
   if (Array.isArray(from.foods) && from.foods.length) out.foods = structuredClone(from.foods)
   return out
 }

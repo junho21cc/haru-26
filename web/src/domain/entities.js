@@ -12,6 +12,8 @@ export const TYPES = {
   food: { label: '식품' },
   recipe: { label: '레시피' },
   meal: { label: '저장된 식사' },
+  slot: { label: '끼니' },
+  diet: { label: '내 식단' },
   account: { label: '계좌' },
   category: { label: '지출 카테고리' },
   store: { label: '구매처' },

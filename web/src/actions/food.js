@@ -10,6 +10,8 @@ export const MAX_MEAL_ITEMS = 30
 
 export const myFoods = () => listOf(S.items, 'food')
 export const savedMeals = () => listOf(S.items, 'meal')
+/** 저장된 식사·복사로 넣을 때는 계획 표시(plan)를 떼어, 다시 계획대로를 눌러도 겹치지 않게 합니다. */
+const unplan = e => { const { plan, ...rest } = e; return rest }
 const dayFoods = () => (Array.isArray(S.d.foods) ? S.d.foods : [])
 
 const won = v => Math.round(v).toLocaleString('ko-KR') + '원'
@@ -52,7 +54,8 @@ export function pushFoods(list) {
   if (!add.length) return false
   if (dayFoods().length + add.length > 200) { ctx.toast('하루에 음식은 200개까지 기록할 수 있어요.'); return false }
   const date = dates[S.i]
-  const linked = add.map(e => link({ ...e, id: null }, date))
+  // 끼니를 고르고 넣었으면 그 끼니로 표시합니다(계획에서 복사한 음식은 이미 끼니가 있음).
+  const linked = add.map(e => link({ ...e, id: null, ...(e.slot || !S.foodSlot ? {} : { slot: S.foodSlot }) }, date))
   ctx.setDay('foods', [...dayFoods(), ...linked])
   ctx.renderKeep()
   const note = stockNote(linked)
@@ -69,6 +72,16 @@ export function removeEntry(n) {
   ctx.setDay('foods', rest.length ? rest : '')
   ctx.renderKeep()
   if (e.inv?.take?.length) ctx.toast('재고를 되돌렸어요.')
+}
+
+/** "계획대로"로 복사한 그 끼니의 음식을 뺍니다(재고 되돌림). 결과: 뺀 개수 */
+export function removePlanned(slotId) {
+  const list = dayFoods(), out = list.filter(e => e.plan === slotId)
+  if (!out.length) return 0
+  for (const e of out) unlink(e)
+  const rest = list.filter(e => e.plan !== slotId)
+  ctx.setDay('foods', rest.length ? rest : '')
+  return out.length
 }
 
 /** 이 음식은 재고에서 빼지 않기(외식·가족 음식 등). 뺀 것은 되돌립니다. */
@@ -147,7 +160,7 @@ export function saveMeal(name) {
   const n = String(name || '').trim().slice(0, 30)
   if (!n) return ctx.toast('식사 이름을 입력하세요.')
   // 저장할 때의 값을 복사합니다. 나중에 식품을 고쳐도 저장된 식사는 그대로입니다.
-  Items.add('meal', { name: n, items: structuredClone(items).map(freshEntry) })
+  Items.add('meal', { name: n, items: structuredClone(items).map(freshEntry).map(unplan) })
   ctx.toast(`'${n}'을(를) 저장했어요.`)
 }
 
