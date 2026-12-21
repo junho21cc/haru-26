@@ -1,4 +1,4 @@
-// 식단 기록 화면: 끼니 상태, 먹은 음식(내 식품 검색·즐겨찾기·최근·저장된 식사·빠른 입력·직접 입력), 섭취량 합산, 복사, 수분, 기록 마침.
+// 식단 기록 화면: 끼니 상태, 먹은 음식(내 식품 검색·즐겨찾기·최근·저장된 식사·레시피·빠른 입력·직접 입력), 섭취량 합산, 복사, 수분, 기록 마침.
 import { S, dates } from '../state.js'
 import { intake, MEALS } from '../domain/log.js'
 import { currentTarget } from '../domain/profile.js'
@@ -13,6 +13,7 @@ import { slotState, planned, plannedSum, nextDiet } from '../domain/meals.js'
 import { weekday } from '../domain/dates.js'
 import { mySlots, todayDiet } from '../actions/meals.js'
 import { recommendCard } from './recommend-view.js'
+import { recipeSection } from './recipe-view.js'
 
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 const STATES = { plan: '계획대로', changed: '바꿔 먹음', skip: '안 먹음' }
@@ -100,7 +101,7 @@ export function food() {
   const { r, i } = S, future = dates[i] > S.today, diet = todayDiet(dates[i])
   const names = Object.fromEntries(mySlots({ all: true }).map(x => [x.id, x.name]))
   const meals = mySlots().map(sl => slotCard(sl, diet, future)).join('') + `<div class=row><button class="soft small" data-action="slot-edit">끼니 설정</button></div>${slotSettings()}${dietCard()}${recommendCard()}`
-  const list = foods().map((f, n) => `<div class="line row"><div class=grow>${f.slot && names[f.slot] ? `<span class=tag>${esc(names[f.slot])}</span> ` : ''}<b>${esc(f.name)}</b> <small>${esc(f.amount)}${esc(f.unit)}</small><br><small>${f.kcal === '' ? '열량 모름' : n0(num(f.kcal)) + 'kcal'} · 단백질 ${f.protein === '' ? '모름' : esc(f.protein) + 'g'}${f.sodium !== '' && f.sodium != null ? ' · 나트륨 ' + esc(f.sodium) + 'mg' : ''}</small>${stockLine(f, n)}</div><button class="soft small" aria-label="${esc(f.name)} 빼기" data-action="food-remove" data-n="${n}">빼기</button></div>`).join('') + costLine(foods())
+  const list = foods().map((f, n) => `<div class="line row"><div class=grow>${f.slot && names[f.slot] ? `<span class=tag>${esc(names[f.slot])}</span> ` : ''}<b>${esc(f.name)}</b> <small>${esc(f.amount)}${esc(f.unit)}${f.recipe ? ' · ' + esc(f.recipe) + ' 재료' : ''}</small><br><small>${f.kcal === '' ? '열량 모름' : n0(num(f.kcal)) + 'kcal'} · 단백질 ${f.protein === '' ? '모름' : esc(f.protein) + 'g'}${f.sodium !== '' && f.sodium != null ? ' · 나트륨 ' + esc(f.sodium) + 'mg' : ''}</small>${stockLine(f, n)}</div><button class="soft small" aria-label="${esc(f.name)} 빼기" data-action="food-remove" data-n="${n}">빼기</button></div>`).join('') + costLine(foods())
   const add = addSection(list)
   const water = `<h2>물·음료</h2><div class="card row"><div><strong id=water>${n0(num(S.d.water))}</strong> mL${S.meta.targets?.length && S.meta.targets.at(-1).water ? ` / ${n0(S.meta.targets.at(-1).water)}` : ''}</div><span class=row><button class="soft small" data-action="water" data-ml="200">+200</button><button class="soft small" data-action="water" data-ml="500">+500</button><button class="soft small" data-action="water" data-ml="0">0</button></span></div>`
   const logs = future ? '<p class=muted>예정된 날이에요. 계획 식단만 볼 수 있고, 그날이 되면 기록할 수 있어요.</p>' : `<div class=card><h3>프로틴</h3>${check('s1', '첫 번째 스쿱') + check('s2', '두 번째 스쿱')}<small>계획 식단의 열량·단백질 추정치에 2스쿱이 들어 있어요.</small></div>${add}${water}
@@ -193,6 +194,7 @@ function addSection(list) {
   return `<h2>먹은 음식 더하기</h2><div class=card>${list || '<p class=sub>계획 밖에서 먹은 음식을 더하세요.</p>'}${detailTotals(foods())}
 ${rec.length ? `<p><b>최근 음식</b></p><div class="row wrap">${rec.map((f, n) => `<button class="soft small" data-action="food-recent" data-n="${n}">${esc(f.name)} ${esc(f.amount)}${esc(f.unit)}</button>`).join('')}</div>` : ''}
 ${meals.length ? `<p><b>저장된 식사</b></p><div class="row wrap">${meals.map(m => `<button class="soft small" data-action="meal-put" data-key="${esc(m.key)}">${esc(m.name)} · ${m.items?.length || 0}개</button>`).join('')}</div>` : ''}
+${recipeSection()}
 <label class=field>넣을 끼니<select id=food-slot><option value="">정하지 않음</option>${mySlots().map(x => `<option value="${esc(x.id)}" ${S.foodSlot === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
 <p><b>내 식품</b></p><label class=field>찾기<input id=food-q type=search maxlength=40 placeholder="이름이나 브랜드" value="${esc(S.foodQuery || '')}"></label>
 <div id=food-results>${foodResults()}</div><div id=public-foods>${publicResults()}</div>

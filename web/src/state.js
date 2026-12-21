@@ -35,6 +35,9 @@ export const S = {
   dietSlot: null,    // 내 식단에 넣을 끼니
   shopCheckout: null, // 장보기 완료 칸을 연 목록 키
   recDraft: null,    // 식단 추천 초안 { day, result }
+  recipeEdit: null,  // 고치는 레시피 키 또는 'new'
+  recipeDraft: null, // 레시피 편집 초안 { name, servings, cooked, steps, items }
+  recipeFood: null,  // 레시피에 넣을 재료 식품 키
   publicFoods: null,  // 공공 DB 검색 { q, status, items, verified, stale, message }
   txnDraft: null,  // 생활비 입력 초안 (domain/ledger.js emptyDraft)
   txnEdit: null,   // 고치는 거래 키
