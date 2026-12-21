@@ -25,6 +25,8 @@ export const S = {
   foodQuery: '',   // 식단 화면 내 식품 찾기
   foodEdit: null,  // 고치는 식품 키 또는 'new'
   foodManage: false,
+  foodDraft: null,    // 새 식품 편집 칸에 미리 채울 값(공공 DB 결과)
+  publicFoods: null,  // 공공 DB 검색 { q, status, items, verified, stale, message }
   txnDraft: null,  // 생활비 입력 초안 (domain/ledger.js emptyDraft)
   txnEdit: null,   // 고치는 거래 키
   // 통계 기간, 휴식 타이머

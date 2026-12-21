@@ -15,6 +15,7 @@
 | POST | `/sync/push` | 아래 3절 동기화 전송. 결과 `applied`·`duplicate`·`conflict`·`rejected` |
 | GET | `/sync/changes?cursor=` | `{ records: [{ kind, key, fields, revision }], cursor, more }` |
 | GET | `/export` | 내 서버 데이터 전체 |
+| GET | `/foods/search?q=` | 6-3b. 공공 식품영양성분 DB 대리 검색. 로그인 필요, 사용자별 1분 20회(429). 응답 `{ items: [{ code, name, maker, group, origin, basis, basisUnit: 'g' \| 'ml', values: { kcal, protein, ... }, updated }], cached, stale, verified, source }`. 키가 없으면 503 `PUBLIC_DB_NOT_CONFIGURED`, 공공 API 장애·캐시 없음이면 503 `PUBLIC_DB_UNAVAILABLE`, 빈 검색어 400 |
 
 작업 형식은 `{ operationId, kind: 'day' | 'meta' | 'plans', key, baseRevision, changes }`입니다. 필드 값은 웹의 `isField`(`web/src/domain/migrate.js`)로 검사합니다. 충돌이면 `conflicts: { 필드: 서버 값 }`과 현재 `revision`을 돌려줍니다. 아래 2절의 자료별 경로는 정규화한 테이블을 만들 때 구현합니다.
 
@@ -175,7 +176,7 @@ If-Match: "3"
 
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
-| GET | `/api/v1/foods/search?q=&maker=&page=` | 공공 식품영양성분 DB 대리 검색. 로그인 필요, 사용자별 분당 30회 제한. 응답 `{ items: [{ source: 'mfds', code, name, maker, category, basis: { amount, unit }, nutrients: { kcal, protein_g, ... }, sourceDate }], cached, upstream: 'ok' \| 'unavailable' }`. 검색어 외 개인정보를 외부로 보내지 않음 |
+| GET | `/api/v1/foods/search?q=` | **6-3b 구현**(위 5단계 표). 설계의 `maker`·`page`는 빼고 이름 검색 첫 30건만. 검색어 외 개인정보를 외부로 보내지 않음 |
 | GET | `/api/v1/foods/barcode/{code}` | 6-9. 식품안전나라 C005 → 품목보고번호 → 영양 DB. 없으면 404 |
 | POST | `/sync/push` (확장, 6-0 구현) | `kind: 'item'`, `key: '{종류}:{id}'`. id는 UUID 또는 정해진 id(소문자·숫자·`.`·`-`, 128자 이하). 종류: `food`, `recipe`, `meal`, `account`, `category`, `store`, `txn`, `txnItem`, `budget`, `recurring`, `location`, `batch`, `move`, `shopList`, `shopItem`(`web/src/domain/entities.js` TYPES). 필드 이름은 영문으로 시작하는 64자 이하, 값은 JSON 20,000자 이하. 삭제는 `deleted: true`(false는 거부) |
 

@@ -41,7 +41,8 @@ journalctl -u haru --since "7 days ago" -p err --no-pager | tail -20
 1. `sudo bash /opt/haru/deploy/ubuntu/backup.sh`로 즉시 백업
 2. `sudo bash /opt/haru/deploy/ubuntu/update.sh` (DB 마이그레이션을 먼저 적용하고 서버를 다시 시작합니다. 순서가 바뀌면 새 앱의 동기화가 DB 검사 조건에 막혀 실패합니다)
 3. 헬스 체크, 로그인, 기록 하나 저장·동기화 확인
-4. 기기 저장소 버전이 오른 배포(예: 6-0의 IndexedDB 2)는 열려 있는 **예전 탭을 모두 닫아야** 새 버전이 열립니다. 새 탭은 "잠시만요" 안내를 띄우고 기다립니다. 기록은 그대로입니다.
+4. 공공 식품 DB 키(`MFDS_API_KEY`)는 선택입니다. 없으면 그 검색만 "설정이 아직 없어요"로 꺼지고 나머지는 그대로입니다([food-database.md](food-database.md#구현-6-3b)).
+5. 기기 저장소 버전이 오른 배포(예: 6-0의 IndexedDB 2)는 열려 있는 **예전 탭을 모두 닫아야** 새 버전이 열립니다. 새 탭은 "잠시만요" 안내를 띄우고 기다립니다. 기록은 그대로입니다.
 
 ## 3. 장애 대응
 

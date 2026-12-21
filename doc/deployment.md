@@ -19,7 +19,7 @@ GitHub 저장소의 **Settings → Pages → Build and deployment**에서 게시
 | 앱 서버 | `server/node.js`(Node 22 이상), systemd `haru.service`, 127.0.0.1:3000 |
 | DB | 같은 VM의 PostgreSQL. 사용자 `haru`(DB 소유자), API 역할 `haru_api`. 127.0.0.1에서만 접속 |
 | HTTPS | Caddy `tls internal`(내부 인증 기관). 주소 `https://haru.test` |
-| 비밀 값 | `/etc/haru/haru.env`(root:haru 640): `DATABASE_URL`(자동 생성 비밀번호), `SIGNUP_CODE`, `APP_ORIGIN` |
+| 비밀 값 | `/etc/haru/haru.env`(root:haru 640): `DATABASE_URL`(자동 생성 비밀번호), `SIGNUP_CODE`, `APP_ORIGIN`, 선택 `MFDS_API_KEY`(공공 식품 DB, 직접 한 줄 추가) |
 | 백업 | `haru-backup.timer`가 매일 03:30 `pg_dump`, `/var/backups/haru/haru-날짜-시각.dump`(예: `haru-2026-12-21-110000.dump`)로 14일 보관. 배포 전 직접 실행해도 앞의 백업을 덮어쓰지 않음 |
 
 1. **VMware Workstation Pro**(개인 무료)를 설치하고 **Ubuntu Server 24.04 LTS 이상** ISO로 VM을 만듭니다. 권장: CPU 2개, 메모리 4GB, 디스크 25GB, 네트워크 NAT. 설치 중 **Install OpenSSH server**를 켭니다.

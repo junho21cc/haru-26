@@ -177,3 +177,14 @@ export function foodsFromLegacy(list = []) {
     return { n, fields }
   })
 }
+
+/**
+ * 공공 식품영양성분 DB 결과(server/src/foods.js normalize) → 식품 편집 초안.
+ * 바로 저장하지 않고 편집 칸에 채워, 사용자가 값을 확인하거나 고친 뒤 저장합니다.
+ */
+export function publicDraft(item) {
+  const d = { name: item.name, brand: item.maker || '', basis: item.basis, basisUnit: item.basisUnit, source: 'mfds', sourceCode: item.code }
+  if (item.updated) d.sourceDate = item.updated
+  for (const n of NUTRIENTS) if (typeof item.values?.[n.key] === 'number') d[n.key] = item.values[n.key]
+  return d
+}
