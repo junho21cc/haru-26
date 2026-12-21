@@ -26,6 +26,7 @@ import * as BA from './actions/budget.js'
 import * as IA from './actions/inventory.js'
 import * as MA from './actions/meals.js'
 import * as SA from './actions/shopping.js'
+import * as RV from './ui/recommend-view.js'
 import { rangeOf } from './domain/budget.js'
 import { P } from './data/plan-2027.js'
 import * as MV from './ui/money-view.js'
@@ -284,6 +285,10 @@ document.addEventListener('click', e => {
     'inv-undo': () => { if (confirm('이 기록을 되돌릴까요? 수량이 다시 늘어나요.')) { IA.undoMove(el.dataset.key); renderKeep() } },
     'loc-add': () => { if (IA.addLocation($('#loc-name').value)) renderKeep() },
     slot: () => MA.setSlot(el.dataset.id, el.dataset.v),
+    'rec-run': () => { S.recDraft = { day: S.dietDay ?? weekday(dates[S.i]), result: RV.runRecommend() }; renderKeep() },
+    'rec-close': () => { S.recDraft = null; renderKeep() },
+    'rec-apply': () => { const r = S.recDraft; if (r?.result.status === 'ok' && confirm(`${'월화수목금토일'[r.day]}요일 내 식단의 ${r.result.draft.map(m => m.name).join('·')} 계획을 추천으로 바꿀까요? 지난 날의 계획과 기록은 그대로예요.`) && MA.applyDraft(r.day, r.result.draft)) { S.recDraft = null; S.dietEdit = true; S.dietDay = r.day; toast('내 식단에 적용했어요. 언제든 고칠 수 있어요.'); renderKeep() } },
+    'rec-sub': () => { const a = S.items[el.dataset.from], b = S.items[el.dataset.to]; if (a && b && confirm(`내 식단의 ${a.name}을(를) 모두 ${b.name}(으)로 바꿀까요?`)) { const n = MA.replaceInDiet(el.dataset.from, el.dataset.to, el.dataset.nut); toast(n ? `${n}곳을 바꿨어요.` : '바꿀 곳이 없어요.'); renderKeep() } },
     'sh-make': () => { if (SA.makeList($('#sh-from').value, $('#sh-to').value)) renderKeep() },
     'sh-add': () => { if (SA.addItem(el.dataset.key, $('#sh-new-' + CSS.escape(el.dataset.key)).value)) renderKeep() },
     'sh-remove': () => { SA.removeItem(el.dataset.key); renderKeep() },
@@ -458,6 +463,8 @@ function saveFoodForm() {
   const form = { name: v('name'), brand: v('brand'), basis: v('basis'), basisUnit: v('basisUnit'), gPerMl: v('gPerMl'), units: {} }
   for (const n of NUTRIENTS) form[n.key] = v(n.key).trim()
   for (const i of [0, 1]) if (v('u' + i).trim()) form.units[v('u' + i).trim()] = v('v' + i)
+  form.allergens = [...document.querySelectorAll('.fe-al:checked')].map(x => x.value)
+  form.allergenChecked = !!$('#fe-alc')?.checked
   const d = S.foodEdit === 'new' && S.foodDraft?.source === 'mfds' ? S.foodDraft : null
   const key = FA.saveFood(S.foodEdit === 'new' ? null : S.foodEdit, form, d && { source: 'mfds', sourceCode: d.sourceCode, ...(d.sourceDate ? { sourceDate: d.sourceDate } : {}) })
   if (!key) return

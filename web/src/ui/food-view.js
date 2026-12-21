@@ -8,9 +8,11 @@ import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor } from '../domain
 import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
 import { inventory } from './inventory-view.js'
 import { intakeCost } from '../domain/inventory.js'
+import { ALLERGENS } from '../domain/life.js'
 import { slotState, planned, plannedSum, nextDiet } from '../domain/meals.js'
 import { weekday } from '../domain/dates.js'
 import { mySlots, todayDiet } from '../actions/meals.js'
+import { recommendCard } from './recommend-view.js'
 
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 const STATES = { plan: '계획대로', changed: '바꿔 먹음', skip: '안 먹음' }
@@ -97,7 +99,7 @@ export function recent() {
 export function food() {
   const { r, i } = S, future = dates[i] > S.today, diet = todayDiet(dates[i])
   const names = Object.fromEntries(mySlots({ all: true }).map(x => [x.id, x.name]))
-  const meals = mySlots().map(sl => slotCard(sl, diet, future)).join('') + `<div class=row><button class="soft small" data-action="slot-edit">끼니 설정</button></div>${slotSettings()}${dietCard()}`
+  const meals = mySlots().map(sl => slotCard(sl, diet, future)).join('') + `<div class=row><button class="soft small" data-action="slot-edit">끼니 설정</button></div>${slotSettings()}${dietCard()}${recommendCard()}`
   const list = foods().map((f, n) => `<div class="line row"><div class=grow>${f.slot && names[f.slot] ? `<span class=tag>${esc(names[f.slot])}</span> ` : ''}<b>${esc(f.name)}</b> <small>${esc(f.amount)}${esc(f.unit)}</small><br><small>${f.kcal === '' ? '열량 모름' : n0(num(f.kcal)) + 'kcal'} · 단백질 ${f.protein === '' ? '모름' : esc(f.protein) + 'g'}${f.sodium !== '' && f.sodium != null ? ' · 나트륨 ' + esc(f.sodium) + 'mg' : ''}</small>${stockLine(f, n)}</div><button class="soft small" aria-label="${esc(f.name)} 빼기" data-action="food-remove" data-n="${n}">빼기</button></div>`).join('') + costLine(foods())
   const add = addSection(list)
   const water = `<h2>물·음료</h2><div class="card row"><div><strong id=water>${n0(num(S.d.water))}</strong> mL${S.meta.targets?.length && S.meta.targets.at(-1).water ? ` / ${n0(S.meta.targets.at(-1).water)}` : ''}</div><span class=row><button class="soft small" data-action="water" data-ml="200">+200</button><button class="soft small" data-action="water" data-ml="500">+500</button><button class="soft small" data-action="water" data-ml="0">0</button></span></div>`
@@ -181,6 +183,7 @@ ${NUTRIENTS.filter(n => n.basic).map(nut).join('')}</div>
 <details ${f.units || f.gPerMl ? 'open' : ''}><summary>단위 환산</summary><p class=sub>예: 기준이 g인 즉석밥은 "개 = 210". 정보가 없으면 g과 mL를 같다고 보지 않아요.</p><div class=grid>
 ${units.map(([u, v], n) => `<label class=field>단위 이름<input id="fe-u${n}" maxlength=10 value="${esc(u)}" placeholder="개"></label><label class=field>기준 단위로 몇<input id="fe-v${n}" type=number min=0 step=any inputmode=decimal value="${val(v)}"></label>`).join('')}
 ${inp('gPerMl', '1mL = 몇 g · 선택', f.gPerMl)}</div></details>
+<details ${f.allergens?.length || f.allergenChecked ? '' : 'open'}><summary>알레르기 표시${f.allergenChecked ? ' · 확인함' : ' · 확인 안 함'}</summary><p class=sub>포장지의 알레르기 표시를 보고 고르세요. 식단 추천은 알레르기나 식단 제한이 있을 때 표시를 확인한 식품만 써요.</p><div class="row wrap">${ALLERGENS.map(a => `<label class=ask><input type=checkbox class=fe-al value="${a}" ${f.allergens?.includes(a) ? 'checked' : ''}>${a}</label>`).join('')}</div><label class=ask><input type=checkbox id=fe-alc ${f.allergenChecked ? 'checked' : ''}>표시를 확인했어요(해당 없음 포함)</label></details>
 <small>모르는 값은 비워 두세요. 0은 실제 0으로 저장해요.</small>
 <div class=grid><button class=primary data-action="food-save">저장</button><button class=soft data-action="food-edit-cancel">닫기</button></div></div>`
 }
