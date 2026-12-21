@@ -3,6 +3,8 @@ import { S, P, dates, mon } from '../state.js'
 import { num } from '../domain/records.js'
 import { emptyDraft, TXN_TYPES, ACCOUNT_KINDS, periodTotals, byParent, balances, catLabel, legacyTotals, pendingLegacy, lineGap, txnFromDraft, LEGACY_CATS, LEGACY_LABELS } from '../domain/ledger.js'
 import { txns, cats, accs } from '../actions/ledger.js'
+import { budgets, recurrings } from '../actions/budget.js'
+import { PERIODS, rangeOf, budgetStatus, budgetsOn, overAllocated, pendingRecurring, budgetsFromPlan } from '../domain/budget.js'
 import { esc } from './html.js'
 
 export const won = v => Math.round(v).toLocaleString('ko-KR') + '원'
@@ -19,7 +21,7 @@ export function monthTotals() {
 }
 
 /** 월 합계 카드. 기존 계획 예산(2027년 1~6월)과 비교합니다. 예산 기능은 6-6에서 바뀝니다. */
-export function totals() {
+function planTotals() {
   const a = P.budget[S.m], m = monthTotals(), all = cats(), top = byParent(m.byCat, all)
   const plan = num(a?.[5]), left = plan - m.expense
   // 계획 예산 칸: 장보기·프로틴·헬스장·주거·기타
@@ -111,6 +113,78 @@ function categoriesCard(all) {
 <div class=grid><label class=field>새 카테고리<input id=cat-name maxlength=20></label><label class=field>위치${sel('id=cat-parent', [['in', '수입 카테고리'], ...tops.map(([k, n]) => [k, n + ' 아래'])], '', '지출 대분류')}</label></div><button class="soft wide" data-action="cat-add">카테고리 더하기</button></details>`
 }
 
+// ---------- 예산 ----------
+
+const planRange = () => ({ start: dates[0], end: dates.at(-1) })
+const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`
+/** 계획 예산 행의 달('YYYY-MM') */
+export const planMonths = () => P.budget.map((_, n) => dates.find((_, j) => mon(j) === n)?.slice(0, 7))
+/** 예산 계산에 쓰는 거래: 새 거래 + 아직 옮기지 않은 옛 하루 합계 */
+const budgetTxns = () => [...txns(), ...pendingLegacy(S.days, S.items).map(x => x.fields)]
+/** 날짜가 든 달의 반복 결제 예정 */
+export const pendingFor = day => { const r = rangeOf('month', day); return pendingRecurring(recurrings(), S.items, r.start, r.end) }
+
+function budgetLabel(b) {
+  if (b.period === 'month') return `${+b.start.slice(5, 7)}월 예산`
+  if (b.period === 'week') return `${md(b.start)}~${md(b.end)} 주 예산`
+  if (b.period === 'plan') return '계획 기간 예산'
+  return `${md(b.start)}~${md(b.end)} 예산`
+}
+
+function statusCard(b, list, all, today) {
+  const pend = pendingRecurring(recurrings(), S.items, b.start, b.end)
+  const s = budgetStatus(b, list, all, today, pend)
+  const subs = list === null ? [] : budgets().filter(x => x.cat && x.start === b.start && x.end === b.end)
+    .map(x => ({ x, s: budgetStatus(x, list, all, today, pend) })).sort((p, q) => (q.s.rate ?? -1) - (p.s.rate ?? -1))
+  const line = ({ x, s }) => `<div class="line bline"><div class=row><span>${esc(catLabel(all, x.cat))}</span><span>${won(s.spent)} <small>/ ${won(x.amount)}</small></span></div>${bar(s.spent, x.amount)}${s.left < 0 ? `<small class=warn-text>${won(-s.left)} 넘었어요</small>` : s.over ? `<small class=warn-text>이대로면 ${won(s.over)} 넘을 것 같아요</small>` : ''}</div>`
+  const pace = s.elapsed ? `<p class=sub>하루 평균 ${won(s.avg)} · 기록한 날 ${s.recordedDays}/${s.elapsed}일${s.recordedDays < s.elapsed / 2 ? ' · 기록 안 한 날이 많으면 예상이 실제보다 적게 나와요' : ''}</p>` : `<p class=sub>아직 기간 전이에요.</p>`
+  return `<div class=card><small>${esc(budgetLabel(b))}${b.cat ? ' · ' + esc(catLabel(all, b.cat)) : ''}</small><div class=row><strong>${won(s.spent)}</strong><b>${won(b.amount)}</b></div>${bar(s.spent, b.amount)}
+<p>${s.left < 0 ? `예산 초과 ${won(-s.left)}` : `남은 예산 ${won(s.left)}`}${s.perDay !== null ? ` · 하루 ${won(s.perDay)} <small>(오늘 포함 ${s.remaining}일)</small>` : ''}</p>${pace}
+${s.planned ? `<p class=sub>남은 반복 결제 예정 ${won(s.planned)}</p>` : ''}${s.elapsed && s.elapsed < s.days ? `<p class="${s.over ? 'warn-text' : 'sub'}">기간 말 예상 ${won(s.forecast)}${s.over ? ` · 예상 초과 ${won(s.over)}` : ''} <small>(고정비 ${won(s.fixed + s.planned)} + 변동비 하루 평균 × ${s.days}일)</small></p>` : ''}
+${subs.length ? `<details open><summary>카테고리 예산</summary>${subs.map(line).join('')}</details>` : ''}</div>`
+}
+
+/** 월 합계·예산 카드. 선택한 날이 든 예산이 있으면 예산 현황, 없으면 기존 계획 예산과 비교 */
+export function totals() {
+  const day = dates[S.i], all = cats(), list = budgetTxns(), today = S.today || day
+  const on = budgetsOn(budgets(), day), tops = on.filter(b => !b.cat)
+  const order = ['month', 'week', 'plan', 'custom']
+  tops.sort((a, b) => order.indexOf(a.period) - order.indexOf(b.period))
+  const orphan = on.filter(b => b.cat && !tops.some(t => t.start === b.start && t.end === b.end))
+  const warn = overAllocated(on).map(({ budget, sum }) => `<p class=warn-text>${esc(budgetLabel(budget))}: 카테고리 예산 합 ${won(sum)}이 전체 예산보다 커요.</p>`).join('')
+  const cards = [...tops, ...orphan].map(b => statusCard(b, list, all, today)).join('')
+  const missing = budgetsFromPlan(P.budget, planMonths()).filter(x => !S.items['budget:' + x.id]).length
+  const importBtn = missing ? `<button class="soft wide" data-action="budget-import">기존 계획 예산을 내 예산으로 가져오기</button>` : ''
+  return cards ? cards + warn + (tops.length ? '' : planTotals()) : planTotals() + importBtn
+}
+
+function budgetEditor(all, day) {
+  const on = budgetsOn(budgets(), day)
+  const r = rangeOf('month', day)
+  const expense = all.filter(c => c.flow === 'expense' && !c.hidden)
+  const catOpts = expense.filter(c => !c.parent).flatMap(t => [[t.key, t.name], ...expense.filter(c => c.parent === t.key).map(c => [c.key, '· ' + c.name])])
+  return `<details><summary>예산 정하기</summary>${on.length ? on.map(b => `<div class="line row"><span class=grow>${esc(budgetLabel(b))} · ${b.cat ? esc(catLabel(all, b.cat)) : '전체'}</span><b>${won(b.amount)}</b><button class="soft small" data-action="budget-remove" data-key="${esc(b.key)}">지우기</button></div>`).join('') : '<p class=sub>이날이 든 예산이 없어요.</p>'}
+<div class=grid><label class=field>기간${sel('id=bd-period', Object.entries(PERIODS), 'month')}</label><label class=field>카테고리${sel('id=bd-cat', catOpts, '', '전체')}</label>
+<label class=field>시작일 · 직접 기간<input id=bd-start type=date value="${r.start}"></label><label class=field>끝나는 날 · 직접 기간<input id=bd-end type=date value="${r.end}"></label>
+<label class=field>금액(원)<input id=bd-amount type=number inputmode=numeric min=0 step=1></label></div>
+<small>월·주·계획 기간은 선택한 날(${esc(day)})이 든 기간으로 정해져요. 같은 기간·카테고리에 다시 저장하면 금액만 바뀌어요.</small><button class="primary wide" data-action="budget-save">예산 저장</button></details>`
+}
+
+function recurringCard(all, accounts, day) {
+  const list = recurrings()
+  return `<details><summary>반복 결제 ${list.filter(r => r.active !== false).length}개</summary>${list.map(r => `<div class="line row"><div class=grow><b>${esc(r.name)}</b> <small>매월 ${r.day}일 · ${esc(catLabel(all, r.cat))}${r.active === false ? ' · 멈춤' : ''}</small></div><b>${won(r.amount)}</b>${r.active === false ? '' : `<button class="soft small" data-action="rc-stop" data-key="${esc(r.key)}">멈추기</button>`}</div>`).join('')}
+<div class=grid><label class=field>이름<input id=rc-name maxlength=40 placeholder="예: 통신비"></label><label class=field>금액(원)<input id=rc-amount type=number inputmode=numeric min=1 step=1></label>
+<label class=field>카테고리${catSelect('id=rc-cat', 'expense', '')}</label><label class=field>결제 수단${sel('id=rc-account', accounts.filter(a => !a.hidden).map(a => [a.key, a.name]), 'account:card', '선택 안 함')}</label>
+<label class=field>매월 결제일<input id=rc-day type=number min=1 max=31 step=1 value="${+day.slice(8)}"></label><label class=field>시작일<input id=rc-start type=date value="${esc(day)}"></label></div>
+<small>예정은 자동으로 지출이 되지 않아요. 결제한 날 "결제 확인"을 눌러야 지출에 들어가요. 31일은 짧은 달의 마지막 날로 잡아요.</small><button class="soft wide" data-action="rc-add">반복 결제 더하기</button></details>`
+}
+
+function pendingCard(all, day) {
+  const list = pendingFor(day)
+  if (!list.length) return ''
+  return `<h2>이번 달 반복 결제 예정</h2><div class=card>${list.map(p => `<div class="line row"><div class=grow><small>${esc(p.date.slice(5))} · ${esc(catLabel(all, p.cat))}</small><br>${esc(p.name)}</div><b>${won(p.amount)}</b><button class="soft small" data-action="rc-pay" data-id="${esc(p.id)}" data-date="${esc(p.date)}">결제 확인</button><button class="soft small" data-action="rc-skip" data-id="${esc(p.id)}" data-date="${esc(p.date)}">건너뛰기</button></div>`).join('')}<small>예정은 지출 합계에 들어가지 않고, 예산의 "기간 말 예상"에만 들어가요.</small></div>`
+}
+
 /** 생활비 화면 본문(장보기·동기화 칸은 views.js가 붙입니다) */
 export function money() {
   const day = dates[S.i], all = cats(), accounts = accs(), list = txns()
@@ -121,5 +195,5 @@ export function money() {
 <h2>${S.txnEdit ? '거래 고치기' : '기록하기'}</h2><div class=card id=txn-form>${txnForm()}</div>
 <h2>${esc(day.slice(5).replace('-', '월 '))}일 거래</h2><div class=card>${today.length ? today.map(t => txnLine(t, all, accounts)).join('') : '<p class=sub>이날 거래가 없어요.</p>'}
 ${month.length ? `<details><summary>이번 달 다른 날 ${month.length}건</summary>${month.map(t => txnLine(t, all, accounts)).join('')}</details>` : ''}</div>
-${accountsCard(accounts)}${categoriesCard(all)}`
+${pendingCard(all, day)}${budgetEditor(all, day)}${recurringCard(all, accounts, day)}${accountsCard(accounts)}${categoriesCard(all)}`
 }

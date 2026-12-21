@@ -19,11 +19,11 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 const isWon = (v, min = 0) => Number.isInteger(v) && v >= min && v <= MAX_WON
 
-/** 기본 카테고리 [키, 이름, 흐름, 상위 키, 고정비] */
+/** 기본 카테고리 [키, 이름, 흐름, 상위 키, 고정비]. 고정비 대분류의 하위도 고정비로 봅니다(예산 예상 계산). */
 const DEFAULT_CATS = [
   ['food', '식비', 'expense'], ['food.grocery', '장보기', 'expense', 'food'], ['food.out', '외식·배달', 'expense', 'food'],
   ['food.snack', '간식·음료', 'expense', 'food'], ['food.supplement', '보충제', 'expense', 'food'],
-  ['home', '주거·통신', 'expense'], ['home.rent', '월세·관리비', 'expense', 'home', true], ['home.utility', '공과금', 'expense', 'home', true],
+  ['home', '주거·통신', 'expense', null, true], ['home.rent', '월세·관리비', 'expense', 'home', true], ['home.utility', '공과금', 'expense', 'home', true],
   ['home.phone', '통신', 'expense', 'home', true],
   ['living', '생활', 'expense'], ['living.goods', '생활용품', 'expense', 'living'], ['living.clothes', '의류·미용', 'expense', 'living'],
   ['health', '건강·운동', 'expense'], ['health.gym', '헬스장', 'expense', 'health', true], ['health.medical', '병원·약', 'expense', 'health'],

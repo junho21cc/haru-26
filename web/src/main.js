@@ -22,6 +22,9 @@ import * as FV from './ui/food-view.js'
 import { MEALS, MAX_SETS, copyMeals, mealState } from './domain/log.js'
 import * as FA from './actions/food.js'
 import * as LA from './actions/ledger.js'
+import * as BA from './actions/budget.js'
+import { rangeOf } from './domain/budget.js'
+import { P } from './data/plan-2027.js'
 import * as MV from './ui/money-view.js'
 import { allocateDraft, draftOf, emptyDraft, lineGap, txnFromDraft } from './domain/ledger.js'
 import { NUTRIENTS } from './domain/food.js'
@@ -259,6 +262,13 @@ document.addEventListener('click', e => {
     'tx-cancel': () => { S.txnEdit = null; S.txnDraft = emptyDraft(dates[S.i]); renderKeep() },
     'tx-edit': () => { S.txnEdit = el.dataset.key; S.txnDraft = draftOf(S.items[el.dataset.key]); renderKeep(); $('#txn-form')?.scrollIntoView({ block: 'center' }) },
     'tx-remove': () => { const t = S.items[el.dataset.key]; if (t && confirm(`${t.date} ${t.total.toLocaleString('ko-KR')}원 거래를 지울까요?`)) { LA.removeTxn(el.dataset.key); if (S.txnEdit === el.dataset.key) { S.txnEdit = null; S.txnDraft = null } renderKeep() } },
+    'budget-save': () => { const period = $('#bd-period').value, day = dates[S.i]; const r = period === 'custom' ? { start: $('#bd-start').value, end: $('#bd-end').value } : rangeOf(period, day, { start: dates[0], end: dates.at(-1) }); if (BA.saveBudget({ period, ...r, cat: $('#bd-cat').value, amount: $('#bd-amount').value })) { toast('예산을 저장했어요.'); renderKeep() } },
+    'budget-remove': () => { if (confirm('이 예산을 지울까요? 거래는 그대로예요.')) { BA.removeBudget(el.dataset.key); renderKeep() } },
+    'budget-import': () => { if (!confirm('기존 계획(2027년 1~6월)의 월 예산을 내 예산으로 복사할까요? 이미 정한 달·카테고리는 그대로 둬요.')) return; const n = BA.importPlanBudgets(P.budget, MV.planMonths()); toast(`예산 ${n}개를 가져왔어요.`); renderKeep() },
+    'rc-add': () => { if (BA.saveRecurring({ name: $('#rc-name').value, amount: $('#rc-amount').value, cat: $('#rc-cat').value, account: $('#rc-account').value, day: $('#rc-day').value, start: $('#rc-start').value })) { toast('반복 결제를 더했어요.'); renderKeep() } },
+    'rc-stop': () => { if (confirm('이 반복 결제를 멈출까요? 지난 결제는 그대로예요.')) { BA.stopRecurring(el.dataset.key); renderKeep() } },
+    'rc-pay': () => settleRecurring(el, 'paid'),
+    'rc-skip': () => settleRecurring(el, 'skipped'),
     'ledger-migrate': () => { if (!confirm('옛 하루 합계를 거래로 옮길까요? 원래 기록은 지우지 않아요.')) return; const n = LA.migrateLegacy(); toast(`${n}건을 거래로 옮겼어요.`); renderKeep() },
     'acc-add': () => { if (LA.addAccount($('#acc-name').value, $('#acc-kind').value)) renderKeep() },
     'acc-hide': () => { if (confirm('이 계좌를 숨길까요? 지난 거래는 그대로예요.')) { LA.hideAccount(el.dataset.key); renderKeep() } },
@@ -377,6 +387,14 @@ function addFood() {
   }
   if ($('#fsave').checked && !FA.saveTyped(f)) return
   pushFood(f)
+}
+
+/** 반복 결제 예정 하나를 확인하거나 건너뜁니다. */
+function settleRecurring(el, status) {
+  const p = MV.pendingFor(el.dataset.date).find(x => x.id === el.dataset.id)
+  if (!p) return renderKeep()
+  if (BA.settle(p, status)) toast(status === 'paid' ? `${p.name} ${p.amount.toLocaleString('ko-KR')}원을 지출로 기록했어요.` : `${p.name} 이번 달은 건너뛰었어요.`)
+  renderKeep()
 }
 
 /** 거래 입력 칸만 다시 그립니다(입력 중인 다른 칸을 잃지 않게). */
