@@ -7,7 +7,7 @@ import { num, needsBackup, backupAge } from '../domain/records.js'
 import { dayStatus, STATUS, intake, mealState, MEALS } from '../domain/log.js'
 import { estimate } from '../domain/plan.js'
 import { workout, guide, suggestions } from './workout-view.js'
-import { food, planNutrition } from './food-view.js'
+import { food, planEstimate } from './food-view.js'
 import { statsView } from './stats-view.js'
 import { syncCard } from './sync-view.js'
 import { icon, art, esc, won, range, bar, short, field, check, link } from './html.js'
@@ -62,7 +62,7 @@ function home() {
   const { r, i, day, meal, m, today } = S, n = weekCount(), st = status(i), future = dates[i] > today
   const rest = !day || day.type === 'rest'
   const sug = suggestions()
-  const t = intake(S.d, planNutrition(meal)), goal = currentTarget(S.meta, today)
+  const t = intake(S.d, planEstimate()), goal = currentTarget(S.meta, today)
   const workCard = rest ? '' : `<div class=card><div class=row><b>${dates[i] === today ? '오늘' : short(i)}의 운동</b><span class=tag>${STATUS[st]}</span></div><p>${esc(r[3])} · 약 ${estimate(day)}분${day.items.length ? ' · ' + day.items.length + '종목' : ''}${day.cardio ? ' · 유산소 ' + day.cardio.min + '분' : ''}</p>${sug.length ? `<button class="soft wide" data-go="1">증량 제안 ${sug.length}건 ${icon(7)}</button>` : ''}</div>`
   const foodCard = `<div class=card><div class=row><b>식단</b><span>${future ? '' : `<strong>${n0(t.kcal)}</strong>`}${goal ? ` / ${n0(goal.kcal)}` : ''} kcal</span></div><div class="row wrap">${MEALS.map(([, , label], k) => { const s = mealState(S.d, k); return `<span class=tag>${label} ${s === 'plan' ? '✓' : s === 'changed' ? '바꿈' : s === 'skip' ? '안 먹음' : '—'}</span>` }).join('')}<button class="soft small" data-go="2">기록 ${icon(7)}</button></div>${S.d.foodDone ? '<small>이날 식단 기록을 마쳤어요.</small>' : ''}</div>`
   return `<div class=hero>${art}<small>${today < dates[0] ? '계획 미리보기 · ' : ''}DAY ${i + 1} / ${dates.length}</small><h1>${rest ? '회복하는 날' : esc(r[3])}</h1><div>${rest ? '편안하게 쉬어 가요' : esc(r[15])}</div><button class=primary data-go="1">${rest ? '회복 기록' : future ? '계획 보기' : st === 'done' || st === 'partial' ? '기록 이어서' : '운동 시작'} ${icon(5)}</button></div>${onboard()}${remind()}${workCard}<div class=card><div class=row><b>이번 주 출석</b><b id=attend>${n} / ${weekTarget()}회</b></div>${bar(n, Math.max(1, weekTarget()))}<small>운동 화면에서 완료나 일부 완료로 마치면 출석이에요.</small></div>

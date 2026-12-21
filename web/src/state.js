@@ -25,8 +25,14 @@ export const S = {
   foodQuery: '',   // 식단 화면 내 식품 찾기
   foodEdit: null,  // 고치는 식품 키 또는 'new'
   foodManage: false,
-  foodDraft: null,
-  invAdd: false,      // 재고 넣기 칸 열림    // 새 식품 편집 칸에 미리 채울 값(공공 DB 결과)
+  foodDraft: null,   // 새 식품 편집 칸에 미리 채울 값(공공 DB 결과)
+  invAdd: false,     // 재고 넣기 칸 열림
+  foodSlot: '',      // 먹은 음식을 넣을 끼니 id('' = 정하지 않음)
+  dietDay: null,     // 내 식단 편집 요일 0(월)~6(일), null이면 보는 날의 요일
+  dietEdit: false,   // 내 식단 편집 칸 열림
+  slotEdit: false,   // 끼니 설정 칸 열림
+  dietFood: null,    // 내 식단에 넣을 식품 키
+  dietSlot: null,    // 내 식단에 넣을 끼니
   publicFoods: null,  // 공공 DB 검색 { q, status, items, verified, stale, message }
   txnDraft: null,  // 생활비 입력 초안 (domain/ledger.js emptyDraft)
   txnEdit: null,   // 고치는 거래 키

@@ -1,6 +1,6 @@
 // 식단 기록 화면: 끼니 상태, 먹은 음식(내 식품 검색·즐겨찾기·최근·저장된 식사·빠른 입력·직접 입력), 섭취량 합산, 복사, 수분, 기록 마침.
 import { S, dates } from '../state.js'
-import { intake, mealState, MEALS } from '../domain/log.js'
+import { intake, MEALS } from '../domain/log.js'
 import { currentTarget } from '../domain/profile.js'
 import { num } from '../domain/records.js'
 import { icon, esc, check, field, link } from './html.js'
@@ -8,16 +8,74 @@ import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor } from '../domain
 import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
 import { inventory } from './inventory-view.js'
 import { intakeCost } from '../domain/inventory.js'
+import { slotState, planned, plannedSum, nextDiet } from '../domain/meals.js'
+import { weekday } from '../domain/dates.js'
+import { mySlots, todayDiet } from '../actions/meals.js'
 
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 const STATES = { plan: '계획대로', changed: '바꿔 먹음', skip: '안 먹음' }
 const UNITS = ['g', 'mL', '개', '인분']
 
 export const planNutrition = meal => ({ kcal: meal[7], protein: meal[8] })
+/** 섭취 추정에 넣을 기본 계획 추정치. 내 식단을 쓰는 날은 "계획대로"가 음식을 복사하므로 넣지 않습니다. */
+export const planEstimate = () => (todayDiet() ? {} : planNutrition(S.meal))
+const DAYS = ['월', '화', '수', '목', '금', '토', '일']
+const kcalOf = list => { const t = plannedSum(list); return `${n0(t.kcal)}kcal${t.missing ? ` · 모르는 값 ${t.missing}개` : ''}` }
+const amountText = f => `${esc(f.amount)}${f.unit === 'ml' ? 'mL' : esc(f.unit)}`
+
+/** 끼니 카드: 계획(내 식단 또는 기본 계획), 이 끼니로 먹은 음식, 상태 버튼 */
+function slotCard(sl, diet, future) {
+  const date = dates[S.i], st = slotState(S.d, sl.id), k = ['meal0', 'meal1', 'meal2'].indexOf(sl.id)
+  let plan
+  if (diet) {
+    const list = planned(diet, date, sl.id)
+    plan = list.length ? `<b>${list.map(f => esc(f.name)).join(', ')}</b><p class=sub>${list.map(f => `${esc(f.name)} ${amountText(f)}`).join(' · ')} · ${kcalOf(list)}</p>` : '<p class=sub>내 식단에 이 끼니 계획이 없어요.</p>'
+  } else if (k >= 0) {
+    const { meal } = S
+    plan = `<b>${esc(meal[1 + k * 2])}</b><p class=sub>${k ? '곰곰 즉석백미밥 210g 1개 · 채소와 김치' : '우유 약 286mL · 견과 20g · 과일 약 143g(구매량 기준)'}</p>`
+  } else plan = '<p class=sub>계획 없음. 먹은 음식을 넣을 때 이 끼니를 고르세요.</p>'
+  const eaten = foods().filter(f => f.slot === sl.id)
+  const ate = eaten.length ? `<p class=sub>먹은 음식 ${eaten.length}개 · ${kcalOf(eaten)}${eaten.some(f => f.plan === sl.id) ? ' (계획에서 넣음)' : ''}</p>` : ''
+  const head = `<span class=tag>${esc(sl.name)}${k >= 0 && !diet ? ' · ' + MEALS[k][1].slice(4) : ''}</span>${k >= 0 && !diet ? `<small>계획 원가 ${S.meal[2 + k * 2]}원</small>` : ''}`
+  return `<div class=card><div class=row>${head}</div>${plan}${ate}${future ? '' : `<div class="grid three">${Object.entries(STATES).map(([v, t]) => `<button class="soft small ${st === v ? 'on' : ''}" aria-pressed="${st === v}" data-action="slot" data-id="${esc(sl.id)}" data-v="${v}">${t}</button>`).join('')}</div>`}</div>`
+}
+
+/** 끼니 설정: 간식·운동 전후 켜기, 직접 만든 끼니 */
+function slotSettings() {
+  const all = mySlots({ all: true })
+  if (!S.slotEdit) return ''
+  const presets = all.filter(x => x.preset).map(x => `<label class=ask><input type=checkbox data-slot-toggle="${esc(x.id)}" ${x.on ? 'checked' : ''}>${esc(x.name)}</label>`).join('')
+  const custom = all.filter(x => x.custom && x.on).map(x => `<div class="line row"><input class=grow data-slot="${esc(x.id)}" maxlength=12 aria-label="끼니 이름" value="${esc(x.name)}"><button class="soft small" data-action="slot-hide" data-id="${esc(x.id)}">숨기기</button></div>`).join('')
+  return `<div class="card editor"><h3>끼니 설정</h3><p class=sub>아침·점심·저녁은 늘 있어요. 숨긴 끼니도 지난 기록은 그대로예요.</p><div class="row wrap">${presets}</div>${custom}
+<div class=row><label class="field grow">새 끼니<input id=slot-name maxlength=12 placeholder="예: 야식"></label><button class="soft small" data-action="slot-add">더하기</button></div><button class="soft wide" data-action="slot-edit">닫기</button></div>`
+}
+
+/** 내 식단: 요일·끼니별 계획 음식. 이미 시작한 식단을 고치면 오늘부터 새 버전이 됩니다. */
+function dietCard() {
+  const date = dates[S.i], diet = todayDiet(date), next = nextDiet(S.items, date)
+  const status = diet ? `${diet.from.slice(5).replace('-', '/')}부터 쓰는 중` : next ? `${next.from.slice(5).replace('-', '/')}부터 ${next.off ? '쓰지 않음' : '시작'}` : '기본 계획 식단을 쓰는 중'
+  const head = `<h2>내 식단</h2><div class=card><div class=row><span class=grow>${status}</span>${diet || next ? `<button class="soft small" data-action="diet-edit">${S.dietEdit ? '닫기' : '고치기'}</button>` : '<button class="soft small" data-action="diet-start">만들기</button>'}</div>`
+  if (!S.dietEdit) return head + '<small>요일마다 끼니별 음식을 정해 두면 "계획대로"를 누를 때 그대로 기록돼요.</small></div>'
+  const t = todayDiet(S.today) || next || {}
+  const day = S.dietDay ?? weekday(date), field = 'd' + day
+  const tabs = `<div class="row wrap">${DAYS.map((d, n) => `<button class="soft small ${n === day ? 'on' : ''}" aria-pressed="${n === day}" data-action="diet-day" data-n="${n}">${d}</button>`).join('')}</div>`
+  const rows = mySlots().map(sl => {
+    const list = t[field]?.[sl.id] || []
+    return `<p><b>${esc(sl.name)}</b> <small>${list.length ? kcalOf(list) : '계획 없음'}</small></p>${list.map((f, n) => `<div class="line row"><span class=grow>${esc(f.name)} <small>${amountText(f)}</small></span><button class="soft small" data-action="diet-remove" data-slot="${esc(sl.id)}" data-n="${n}">빼기</button></div>`).join('')}`
+  }).join('')
+  const all = myFoods(), pick = S.items[S.dietFood] && !S.items[S.dietFood].deleted ? S.dietFood : all[0]?.key
+  const chosen = pick && S.items[pick]
+  const add = all.length ? `<div class=grid><label class=field>끼니<select id=dt-slot>${mySlots().map(sl => `<option value="${esc(sl.id)}" ${S.dietSlot === sl.id ? 'selected' : ''}>${esc(sl.name)}</option>`).join('')}</select></label>
+<label class=field>식품<select id=dt-food>${all.map(f => `<option value="${esc(f.key)}" ${f.key === pick ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
+<label class=field>양<input id=dt-amount type=number min=0 step=any inputmode=decimal value="${val(chosen?.basis)}"></label><label class=field>단위<select id=dt-unit>${unitsFor(chosen || {}).map(u => `<option>${esc(u)}</option>`).join('')}</select></label></div>
+<button class="soft wide" data-action="diet-add">${DAYS[day]}요일에 넣기</button>` : '<p class=sub>먼저 내 식품을 저장하세요.</p>'
+  return `${head}<p class=sub>이미 시작한 식단을 고치면 오늘부터 새 버전이 돼요. 지난 날의 계획과 기록은 그대로예요.</p>${tabs}${rows}${add}
+<div class="row wrap"><button class="soft small" data-action="diet-copy" data-to="all">${DAYS[day]}요일을 매일로 복사</button><button class="soft small" data-action="diet-copy" data-to="weekdays">평일로 복사</button>${diet ? '<button class="soft small" data-action="diet-stop">그만 쓰기</button>' : '<button class="soft small" data-action="diet-start">오늘부터 쓰기</button>'}</div></div>`
+}
 
 /** 섭취 요약. 입력할 때마다 이 부분만 다시 그립니다. */
 export function intakeCard() {
-  const t = intake(S.d, planNutrition(S.meal)), goal = currentTarget(S.meta, S.today)
+  const t = intake(S.d, planEstimate()), goal = currentTarget(S.meta, S.today)
   const bar = (v, max) => max ? `<progress value="${Math.min(v, max)}" max="${max}"></progress>` : ''
   const sodium = goal?.sodiumMax && t.sodium ? `<p class=sub>나트륨 ${n0(t.sodium)}mg · 한도 ${n0(goal.sodiumMax)}mg까지 ${t.sodium > goal.sodiumMax ? '<b>' + n0(t.sodium - goal.sodiumMax) + 'mg 넘음</b>' : n0(goal.sodiumMax - t.sodium) + 'mg 남음'}</p>` : ''
   return `<div class=row><div><small>섭취 추정</small><br><strong>${n0(t.kcal)}</strong>${goal ? ` / ${n0(goal.kcal)}` : ''} kcal</div><div><small>단백질</small><br><b>${n0(t.protein)}${goal?.protein ? ' / ' + goal.protein : ''} g</b></div></div>${bar(t.kcal, goal?.kcal)}${sodium}
@@ -37,12 +95,10 @@ export function recent() {
 }
 
 export function food() {
-  const { meal, r, i } = S, future = dates[i] > S.today
-  const meals = MEALS.map(([, time, label], k) => {
-    const s = mealState(S.d, k)
-    return `<div class=card><div class=row><span class=tag>${label} · ${time.slice(4)}</span><small>계획 원가 ${meal[2 + k * 2]}원</small></div><b>${esc(meal[1 + k * 2])}</b><p class=sub>${k ? '곰곰 즉석백미밥 210g 1개 · 채소와 김치' : '우유 약 286mL · 견과 20g · 과일 약 143g(구매량 기준)'}</p>${future ? '' : `<div class="grid three">${Object.entries(STATES).map(([v, t]) => `<button class="soft small ${s === v ? 'on' : ''}" aria-pressed="${s === v}" data-action="meal" data-k="${k}" data-v="${v}">${t}</button>`).join('')}</div>`}</div>`
-  }).join('')
-  const list = foods().map((f, n) => `<div class="line row"><div class=grow><b>${esc(f.name)}</b> <small>${esc(f.amount)}${esc(f.unit)}</small><br><small>${f.kcal === '' ? '열량 모름' : n0(num(f.kcal)) + 'kcal'} · 단백질 ${f.protein === '' ? '모름' : esc(f.protein) + 'g'}${f.sodium !== '' && f.sodium != null ? ' · 나트륨 ' + esc(f.sodium) + 'mg' : ''}</small>${stockLine(f, n)}</div><button class="soft small" aria-label="${esc(f.name)} 빼기" data-action="food-remove" data-n="${n}">빼기</button></div>`).join('') + costLine(foods())
+  const { r, i } = S, future = dates[i] > S.today, diet = todayDiet(dates[i])
+  const names = Object.fromEntries(mySlots({ all: true }).map(x => [x.id, x.name]))
+  const meals = mySlots().map(sl => slotCard(sl, diet, future)).join('') + `<div class=row><button class="soft small" data-action="slot-edit">끼니 설정</button></div>${slotSettings()}${dietCard()}`
+  const list = foods().map((f, n) => `<div class="line row"><div class=grow>${f.slot && names[f.slot] ? `<span class=tag>${esc(names[f.slot])}</span> ` : ''}<b>${esc(f.name)}</b> <small>${esc(f.amount)}${esc(f.unit)}</small><br><small>${f.kcal === '' ? '열량 모름' : n0(num(f.kcal)) + 'kcal'} · 단백질 ${f.protein === '' ? '모름' : esc(f.protein) + 'g'}${f.sodium !== '' && f.sodium != null ? ' · 나트륨 ' + esc(f.sodium) + 'mg' : ''}</small>${stockLine(f, n)}</div><button class="soft small" aria-label="${esc(f.name)} 빼기" data-action="food-remove" data-n="${n}">빼기</button></div>`).join('') + costLine(foods())
   const add = addSection(list)
   const water = `<h2>물·음료</h2><div class="card row"><div><strong id=water>${n0(num(S.d.water))}</strong> mL${S.meta.targets?.length && S.meta.targets.at(-1).water ? ` / ${n0(S.meta.targets.at(-1).water)}` : ''}</div><span class=row><button class="soft small" data-action="water" data-ml="200">+200</button><button class="soft small" data-action="water" data-ml="500">+500</button><button class="soft small" data-action="water" data-ml="0">0</button></span></div>`
   const logs = future ? '<p class=muted>예정된 날이에요. 계획 식단만 볼 수 있고, 그날이 되면 기록할 수 있어요.</p>' : `<div class=card><h3>프로틴</h3>${check('s1', '첫 번째 스쿱') + check('s2', '두 번째 스쿱')}<small>계획 식단의 열량·단백질 추정치에 2스쿱이 들어 있어요.</small></div>${add}${water}
@@ -134,6 +190,7 @@ function addSection(list) {
   return `<h2>먹은 음식 더하기</h2><div class=card>${list || '<p class=sub>계획 밖에서 먹은 음식을 더하세요.</p>'}${detailTotals(foods())}
 ${rec.length ? `<p><b>최근 음식</b></p><div class="row wrap">${rec.map((f, n) => `<button class="soft small" data-action="food-recent" data-n="${n}">${esc(f.name)} ${esc(f.amount)}${esc(f.unit)}</button>`).join('')}</div>` : ''}
 ${meals.length ? `<p><b>저장된 식사</b></p><div class="row wrap">${meals.map(m => `<button class="soft small" data-action="meal-put" data-key="${esc(m.key)}">${esc(m.name)} · ${m.items?.length || 0}개</button>`).join('')}</div>` : ''}
+<label class=field>넣을 끼니<select id=food-slot><option value="">정하지 않음</option>${mySlots().map(x => `<option value="${esc(x.id)}" ${S.foodSlot === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
 <p><b>내 식품</b></p><label class=field>찾기<input id=food-q type=search maxlength=40 placeholder="이름이나 브랜드" value="${esc(S.foodQuery || '')}"></label>
 <div id=food-results>${foodResults()}</div><div id=public-foods>${publicResults()}</div>
 <div class="row wrap"><button class="soft small" data-action="food-edit" data-key="new">새 식품</button>${all.length ? '<button class="soft small" data-action="food-manage">식품 관리</button>' : ''}</div>

@@ -2,6 +2,7 @@
 import { S, dates, ctx, P } from '../state.js'
 import { period, workout, exercises, diet, body, goalProgress, segments } from '../domain/stats.js'
 import { daysBetween } from '../domain/dates.js'
+import { dietFor } from '../domain/meals.js'
 import { esc } from './html.js'
 
 const pct = x => (x === null ? '—' : Math.round(x * 100) + '%')
@@ -13,7 +14,9 @@ const how = text => `<details class=how><summary>계산 방식</summary><p class
 const KINDS = { week: '이번 주', month: '이번 달', all: '전체', custom: '직접 고르기' }
 const BODY = [['kg', '체중', 'kg'], ['fat', '체지방률', '%'], ['fatKg', '체지방량', 'kg'], ['muscle', '골격근량', 'kg'], ['waist', '허리둘레', 'cm']]
 
+// 내 식단을 쓰는 날은 "계획대로"가 음식을 복사하므로 기본 계획 추정치를 넣지 않습니다.
 export const planOf = d => {
+  if (dietFor(S.items, d)) return {}
   const j = dates.indexOf(d)
   const meal = P.food[(j < 0 ? 0 : j) % 7]
   return { kcal: meal[7], protein: meal[8] }
