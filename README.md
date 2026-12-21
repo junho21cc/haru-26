@@ -19,6 +19,8 @@ web/
 ├── index.html      앱 진입점
 └── src/            화면, 스타일, 공개 계획 데이터와 브라우저 설정
 doc/                개발 문서
+til/                날짜별 학습 기록
+study/              학습 문제와 학습 결과(개발 진도와 따로 관리)
 ```
 
-서버 코드는 `server/`, Vercel 함수 진입점은 `api/index.js`, 데이터베이스 마이그레이션은 `db/`에 있습니다. 로컬 설정, 배포 절차, 개발 순서는 [개발 문서](doc/README.md)에 정리합니다.
+서버 코드는 `server/`, Vercel 함수 진입점은 `api/index.js`, 데이터베이스 마이그레이션은 `db/`에 있습니다. 로컬 설정, 배포 절차, 개발 순서는 [개발 문서](doc/README.md)에 정리합니다. 학습 진도는 [study/README.md](study/README.md)에서 따로 관리합니다.
