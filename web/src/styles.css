@@ -11,3 +11,4 @@ header button,.save{white-space:nowrap}header b{display:flex;align-items:center;
 .bline{display:block}.bline progress{width:100%;display:block;margin:4px 0}
 details.inv{display:block}details.inv>summary{display:flex;align-items:center;gap:8px;cursor:pointer}
 .shop .amt,.recipes .amt{width:64px;flex:none;padding:8px}.shop input.amt[data-f=unit]{width:56px}
+.tip{display:block}.tip p{margin:4px 0}
