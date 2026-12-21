@@ -177,7 +177,7 @@ If-Match: "3"
 | --- | --- | --- |
 | GET | `/api/v1/foods/search?q=&maker=&page=` | 공공 식품영양성분 DB 대리 검색. 로그인 필요, 사용자별 분당 30회 제한. 응답 `{ items: [{ source: 'mfds', code, name, maker, category, basis: { amount, unit }, nutrients: { kcal, protein_g, ... }, sourceDate }], cached, upstream: 'ok' \| 'unavailable' }`. 검색어 외 개인정보를 외부로 보내지 않음 |
 | GET | `/api/v1/foods/barcode/{code}` | 6-9. 식품안전나라 C005 → 품목보고번호 → 영양 DB. 없으면 404 |
-| POST | `/sync/push` (확장) | `kind: 'item'`, `key: '{종류}:{uuid}'`. 종류: `food`, `txn`, `txnItem`, `account`, `category`, `budget`, `recurring`, `batch`, `move`, `recipe`, `shopList`. 삭제는 `deleted: true` |
+| POST | `/sync/push` (확장, 6-0 구현) | `kind: 'item'`, `key: '{종류}:{id}'`. id는 UUID 또는 정해진 id(소문자·숫자·`.`·`-`, 128자 이하). 종류: `food`, `recipe`, `meal`, `account`, `category`, `store`, `txn`, `txnItem`, `budget`, `recurring`, `location`, `batch`, `move`, `shopList`, `shopItem`(`web/src/domain/entities.js` TYPES). 필드 이름은 영문으로 시작하는 64자 이하, 값은 JSON 20,000자 이하. 삭제는 `deleted: true`(false는 거부) |
 
 ### 서버 검사 (엔티티 문서)
 

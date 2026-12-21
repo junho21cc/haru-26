@@ -200,11 +200,11 @@ flowchart LR
 | 위치 | 새로 둘 것 |
 | --- | --- |
 | `domain/` | `units.js`(단위 변환), `food.js`(영양 비례 계산), `ledger.js`(거래·분할·이체), `budget.js`, `inventory.js`(배치·차감·원가), `shopping.js`, `recipe.js`, 추천 모듈(`recommend-diet.js` 등) |
-| `actions/` | `main.js`에서 영역별 저장·검증 동작을 나눔(`money.js`, `pantry.js` 등) |
+| `actions/` | `main.js`에서 영역별 저장·검증 동작을 나눔. 6-0: `context.js`(main이 채우는 공용 기능), `items.js`(엔티티 저장), `environment.js`(운동 환경). 이후 `money.js`, `pantry.js` 등 |
 | `ui/` | `money-view.js`(생활비), `pantry-view.js`(재고·장보기), `food-db-view.js` |
-| `storage/` | IndexedDB 버전 올림: `items` 저장소(키 `{종류}:{uuid}`, `type` 색인) |
+| `storage/` | IndexedDB 버전 2(6-0): `items` 저장소(키 `{종류}:{id}`). 종류별 색인은 문서 수가 늘면 더함. 다른 탭이 예전 버전으로 열어 두면 기다리며 안내(로컬 저장소로 바꾸지 않음) |
 | `server/` | `food-search.js`(공공 API 대리 호출과 캐시). 개인 기록은 기존 `/sync`로 |
-| `db/` | `002_items.sql`: `records.kind`에 `item` 추가, `food_cache` 표 |
+| `db/` | `002_items.sql`(6-0): `records.kind`에 `item` 추가, 키 형식 확장. `food_cache` 표는 대리 검색을 만드는 6-3에서 |
 
 ### 바꾸지 않는 것
 

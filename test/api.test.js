@@ -3,6 +3,7 @@ import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { applySchema } from './fixtures.js'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { createApp } from '../server/src/app.js'
 import { pgliteDb } from '../server/src/db.js'
@@ -15,7 +16,7 @@ let pg, db, app, ipN = 0
 
 before(async () => {
   pg = new PGlite({ extensions: { pgcrypto } })
-  await pg.exec(readFileSync(new URL('../db/001_init.sql', import.meta.url), 'utf8'))
+  await applySchema(pg)
   db = pgliteDb(pg)
   app = createApp({ db, config })
 })

@@ -1,11 +1,15 @@
 // 내 정보 화면: 프로필, 목표, 건강 확인, 영양 목표와 계산 근거.
-// 값은 meta.profile · meta.goal · meta.health · meta.manual에 저장하고, 확정한 목표만 meta.targets에 쌓습니다.
+// 값은 meta.profile · meta.goal · meta.health · meta.manual · meta.life(생활 환경) · meta.limits(식품 제한)에 저장하고,
+// 확정한 목표만 meta.targets에 쌓습니다.
 import { S } from '../state.js'
-import { ACTIVITY, GOALS, bodyComposition, kdri, ageFrom } from '../domain/nutrition.js'
+import { ACTIVITY, GOALS, fatFigures, kdri, ageFrom } from '../domain/nutrition.js'
 import { QUESTIONS, screen } from '../domain/screening.js'
 import { evaluate, LIMITS, currentTarget } from '../domain/profile.js'
 import { num } from '../domain/records.js'
 import { esc } from './html.js'
+import { josa } from '../domain/text.js'
+import { COOK, DIETS, MEALS, ALLERGENS, lifeProblems } from '../domain/life.js'
+import { WEEKDAYS } from '../domain/dates.js'
 
 const box = owner => S.meta[owner] || {}
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
@@ -31,6 +35,7 @@ ${select('profile', 'sex', '계산용 성별', { male: '남성', female: '여성
 ${input('profile', 'cm', '키(cm)', 'number', `min="${LIMITS.cm[0]}" max="${LIMITS.cm[1]}"`)}
 ${input('profile', 'kg', '체중(kg)')}
 ${input('profile', 'bodyFat', '체지방률(%)')}
+${input('profile', 'fatKg', '체지방량(kg) · 선택')}
 ${input('profile', 'muscleKg', '골격근량(kg) · 선택')}
 </div>${select('profile', 'activity', '평소 활동량', Object.fromEntries(Object.entries(ACTIVITY).map(([k, v]) => [k, v.label])))}
 <small>성별은 기초대사량 공식에만 써요. 입력하지 않으면 자동 열량 계산을 하지 않아요. 최근 30일 안에 아침 체중 기록이 있으면 그 값을 먼저 써요.</small>
@@ -39,17 +44,48 @@ ${input('profile', 'muscleKg', '골격근량(kg) · 선택')}
 ${select('goal', 'type', '주 목표', GOALS)}
 ${input('goal', 'targetKg', '목표 체중(kg) · 선택')}
 ${input('goal', 'targetDate', '목표 날짜 · 선택', 'date')}
-</div>${check('goal', 'strength', '근력운동을 하고 있어요')}</div>
+${input('goal', 'targetBodyFat', '목표 체지방률(%) · 선택')}
+${input('goal', 'targetMuscle', '목표 골격근량(kg) · 선택')}
+</div>${input('goal', 'note', '목표 메모 · 선택', 'text', 'maxlength="80" placeholder="예: 턱걸이 10개"')}
+${check('goal', 'strength', '근력운동을 하고 있어요')}
+<small>직접 정하기를 고르면 열량은 유지 기준으로만 계산해요. 아래 직접 입력으로 정해 주세요.</small></div>
 <h2>건강 확인</h2><div class=card><p class=sub>해당하는 항목이 있으면 자동 계산을 멈추고 직접 설정만 제공해요. 진단이 아니에요.</p>${QUESTIONS.map(([k, t]) => check('health', k, t)).join('')}</div>
-<div id=plan>${planCard()}</div>`
+<div id=plan>${planCard()}</div>
+${life()}${limits()}`
 }
 
-/** 체지방률이 있으면 체지방량·제지방량을 계산해 보여 줍니다. */
+/** 생활 환경. 식단·장보기·예산 추천의 바탕이 됩니다(6단계). */
+function life() {
+  const l = box('life'), problems = lifeProblems(l)
+  return `<h2>생활 환경</h2><div class=card><p class=sub>식단과 예산을 추천할 때 써요. 모르는 칸은 비워 두세요.</p><div class=grid>
+${input('life', 'wake', '기상 시각', 'time')}
+${input('life', 'sleep', '취침 시각', 'time')}
+${input('life', 'foodBudget', '월 식비 예산(원)', 'number', 'step="1000"')}
+${input('life', 'livingBudget', '월 생활비 예산(원)', 'number', 'step="1000"')}
+</div>${select('life', 'cook', '직접 조리', COOK)}
+<p class=sub>식사할 수 있는 때</p><div class=chips>${Object.entries(MEALS).map(([k, t]) => check('life', 'm_' + k, t)).join('')}</div>
+<p class=sub>일하는 요일</p><div class=chips>${WEEKDAYS.map((t, d) => check('life', 'w' + d, t)).join('')}</div>
+<div id=life-problems>${problems.map(p => `<p class=warn-text>${esc(p)}</p>`).join('')}</div></div>`
+}
+
+export const lifeWarnings = () => lifeProblems(box('life')).map(p => `<p class=warn-text>${esc(p)}</p>`).join('')
+
+/** 식품 제한. 알레르기는 추천에서 가장 먼저 빼는 조건입니다. */
+function limits() {
+  return `<h2>식품 제한</h2><div class=card><p class=sub>알레르기 식품은 식단 추천에서 반드시 빼요. 아픈 부위는 계획 탭의 운동 환경에서 정해요.</p>
+<p class=sub>알레르기</p><div class=chips>${ALLERGENS.map(a => check('limits', 'al_' + a, a)).join('')}</div>
+${input('limits', 'allergyOther', '그 밖의 알레르기 · 쉼표로 구분', 'text', 'maxlength="200"')}
+${select('limits', 'diet', '식단 제한', DIETS)}
+${input('limits', 'likes', '좋아하는 음식 · 쉼표로 구분', 'text', 'maxlength="300"')}
+${input('limits', 'dislikes', '피하고 싶은 음식 · 쉼표로 구분', 'text', 'maxlength="300"')}</div>`
+}
+
+/** 체지방률이나 체지방량 중 하나로 나머지를 계산해 보여 줍니다. 둘 다 있으면 둘 다 측정값입니다. */
 export function composition() {
-  const p = box('profile'), kg = num(p.kg), pct = num(p.bodyFat)
-  if (!(kg > 0 && pct > 0 && pct < 100)) return ''
-  const { fatKg, leanKg } = bodyComposition(kg, pct)
-  return `<p class=sub>체지방량 ${n1(fatKg)}kg · 제지방량 ${n1(leanKg)}kg <span class=tag>계산</span> · 체지방률 ${n1(pct)}% <span class=tag>측정</span></p>`
+  const c = fatFigures(box('profile'))
+  if (!c) return ''
+  const tag = m => `<span class=tag>${m ? '측정' : '계산'}</span>`
+  return `<p class=sub>체지방률 ${n1(c.pct)}% ${tag(c.measured.pct)} · 체지방량 ${n1(c.fatKg)}kg ${tag(c.measured.fatKg)} · 제지방량 ${n1(c.leanKg)}kg ${tag(false)}</p>`
 }
 
 const REASONS = {
@@ -67,7 +103,7 @@ export function planCard() {
 }
 
 function body(e) {
-  if (e.status === 'incomplete') return `<div class=card><p>목표를 계산하려면 ${e.missing.map(esc).join(', ')}이(가) 필요해요.</p>${manual()}</div>`
+  if (e.status === 'incomplete') return `<div class=card><p>목표를 계산하려면 ${esc(josa(e.missing.join(', '), '이'))} 필요해요.</p>${manual()}</div>`
   if (e.status === 'invalid') return `<div class=card>${e.invalid.map(t => `<p>${esc(t)}</p>`).join('')}</div>`
   if (e.status === 'restricted') {
     const { energy, reasons } = e.screening

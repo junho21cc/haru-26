@@ -7,7 +7,7 @@ import { EXERCISES, byName, PATTERNS, AREAS } from '../domain/exercises.js'
 import { EQUIPMENT, PLACES, MODES, profilesOf, checkProfile, equipName } from '../domain/equipment.js'
 import { josa } from '../domain/text.js'
 import { screen } from '../domain/screening.js'
-import { ageFrom } from '../domain/nutrition.js'
+import { ageFrom, baseGoal } from '../domain/nutrition.js'
 import { addDays, weekday, WEEKDAYS } from '../domain/dates.js'
 import { esc, icon } from './html.js'
 
@@ -99,7 +99,7 @@ const select = (k, title, options) => `<label class=field>${title}<select data-k
 export function recommendInput() {
   const e = env(), p = S.meta.profile || {}, prof = activeProfile()
   return {
-    age: p.birth ? ageFrom(p.birth, S.today) : undefined, health: S.meta.health || {}, goal: S.meta.goal?.type,
+    age: p.birth ? ageFrom(p.birth, S.today) : undefined, health: S.meta.health || {}, goal: baseGoal(S.meta.goal?.type),
     level: +e.level || 0, weekdays: WEEKDAYS.map((_, d) => d).filter(d => e['d' + d]), minutes: +(prof?.minutes || e.minutes) || 0,
     place: prof?.place, mode: prof?.mode, available: prof?.available, wanted: prof?.wanted || [], env: prof ? { id: prof.id, name: prof.name } : undefined,
     injuries: Object.keys(AREAS).filter(a => e['a_' + a]),
@@ -122,7 +122,7 @@ const BLOCKED = {
 
 function recommendForm() {
   const r = S.reco
-  const result = !r ? '' : r.status === 'incomplete' ? `<div class="card warn"><p>추천하려면 ${r.missing.map(esc).join(', ')}이(가) 필요해요.${r.missing.includes('목표') ? ' 목표는 내 정보에서 정해요.' : ''}${r.missing.includes('장소') ? ' 장소는 운동 환경에서 정해요.' : ''}</p></div>`
+  const result = !r ? '' : r.status === 'incomplete' ? `<div class="card warn"><p>추천하려면 ${esc(josa(r.missing.join(', '), '이'))} 필요해요.${r.missing.includes('목표') ? ' 목표는 내 정보에서 정해요.' : ''}${r.missing.includes('장소') ? ' 장소는 운동 환경에서 정해요.' : ''}</p></div>`
     : r.status === 'blocked' ? `<div class="card warn"><p>${BLOCKED[r.reason] || '자동 추천을 할 수 없어요.'}</p>${shortageList(r.shortages)}<p class=sub>직접 만들기로 계획을 세우고 기록할 수 있어요.</p></div>` : ''
   const prof = activeProfile(), { profiles: list } = profiles()
   const envCard = prof

@@ -2,15 +2,16 @@
 
 실행 방법은 [development.md](development.md#테스트). 테스트를 실제로 실행하지 않았으면 "통과"라고 쓰지 않습니다.
 
-## 1. 현재 (2026-12-21, 109개 통과)
+## 1. 현재 (2026-12-21, 120개 통과)
 
 | 파일 | 대상 |
 | --- | --- |
 | `records`, `log`, `migrate` | 기록 계산, 백업·복원, 옛 형식 이전 |
 | `nutrition`, `profile` | 영양 공식, 내 정보 평가 |
 | `plan`, `recommend`, `environment` | 계획 버전, 운동 추천(무작위 500개 프로필 포함), 환경·대체 운동 |
+| `entities` | 엔티티 키·필드 검사, 정해진 id, 지운 표시, 백업에 담기, 체지방량·목표·생활 환경·식품 제한 |
 | `views` | 화면 문자열 |
-| `sync`, `api`, `node-server` | 동기화 병합, API(PGlite 실제 PostgreSQL, RLS), 운영 서버 |
+| `sync`, `api`, `node-server` | 동기화 병합(엔티티 문서의 두 기기 동기화·삭제 전달·중복 작업 포함), API(PGlite 실제 PostgreSQL, RLS, `db/*.sql` 전부 적용), 운영 서버·마이그레이션 |
 | `vercel` | 보류된 Vercel 진입점 |
 
 CI: GitHub Actions가 PR마다 `npm test`.

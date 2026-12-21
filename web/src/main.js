@@ -7,10 +7,12 @@ import * as V from './ui/views.js'
 import * as PV from './ui/profile-view.js'
 import * as PL from './ui/plan-view.js'
 import * as Sync from './services/sync.js'
+import * as Items from './actions/items.js'
+import { bind } from './actions/context.js'
+import { setProfile, addProfile, useProfile, deleteProfile } from './actions/environment.js'
 import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
 import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord } from './domain/plan.js'
-import { profilesOf, newProfile, PLACES } from './domain/equipment.js'
 import { josa } from './domain/text.js'
 import { evaluate } from './domain/profile.js'
 import { num, lastSets } from './domain/records.js'
@@ -84,7 +86,7 @@ function setMeta(k, v) {
 }
 
 /** 내 정보처럼 묶음으로 저장하는 값 (meta.profile.kg 등) */
-const GROUPS = ['profile', 'goal', 'health', 'manual', 'env']
+const GROUPS = ['profile', 'goal', 'health', 'manual', 'env', 'life', 'limits']
 function setGroup(group, k, v) {
   const next = { ...(S.meta[group] || {}), [k]: v }
   if (v === '' || v === false) delete next[k]
@@ -116,10 +118,14 @@ function saveTarget(source) {
 }
 
 async function start() {
-  store = await openStore(setSaveState)
+  store = await openStore(setSaveState, {
+    onBlocked: () => { $('#app').innerHTML = '<div class=card><h2>잠시만요</h2><p>하루씩이 다른 탭이나 창에서 예전 버전으로 열려 있어요. 그 탭을 닫으면 자동으로 이어져요. 기록은 그대로예요.</p></div>' },
+    onVersionChange: () => { $('#app').innerHTML = '<div class=card><h2>새 버전이 열렸어요</h2><p>다른 탭에서 하루씩 새 버전을 열었어요. 이 탭을 다시 불러와 주세요.</p><button class=primary id=reload>다시 불러오기</button></div>'; $('#reload').onclick = () => location.reload() },
+  })
   let data = await store.load()
   if (!data) data = await migrate()
-  Object.assign(S, { days: data.days, meta: data.meta, sys: data.sys, syncState: data.sync || Sync.emptyState() })
+  Object.assign(S, { days: data.days, meta: data.meta, items: data.items || {}, sys: data.sys, syncState: data.sync || Sync.emptyState() })
+  bind({ store, setMeta, trackSync, render, toast })
   setPlans(data.plans)
   S.today = kstDate()
   S.start = clampIndex(dates, S.today)
@@ -138,7 +144,7 @@ async function migrate() {
     try { legacy = JSON.parse(raw); from = LEGACY_KEY } catch { toast('이전 기록을 읽지 못했어요. 원본은 그대로 남아 있어요.') }
   }
   const { days, meta } = fromLegacy(legacy, legacyDates)
-  const data = { days, meta, plans: [], sys: { schemaVersion: SCHEMA_VERSION, createdAt: new Date().toISOString(), migratedFrom: from } }
+  const data = { days, meta, plans: [], items: {}, sys: { schemaVersion: SCHEMA_VERSION, createdAt: new Date().toISOString(), migratedFrom: from } }
   await store.replaceAll(data)
   return data
 }
@@ -161,6 +167,7 @@ document.addEventListener('input', e => {
   else owner == 'meta' ? setMeta(k, v) : setDay(k, v)
   // 직접 입력칸은 결과 카드 안에 있어서, 다시 그리면 입력 중인 칸을 잃습니다.
   if (S.tab == 6 && owner != 'manual') { $('#plan').innerHTML = PV.planCard(); $('#composition').innerHTML = PV.composition() }
+  if (S.tab == 6 && owner == 'life') $('#life-problems').innerHTML = PV.lifeWarnings()
   // 화면 전체를 다시 그리지 않고 바뀐 숫자만 고칩니다.
   if (S.tab == 3) $('#total').innerHTML = V.totals()
   if (S.tab == 7 && owner == 'env' && el.type == 'checkbox') render()
@@ -397,7 +404,7 @@ async function adopt() {
 
 /** 이 기기의 기록을 지우고 다시 시작합니다. */
 async function clearDevice(sync) {
-  await store.replaceAll({ days: {}, meta: {}, plans: [], sys: { ...S.sys, clearedAt: new Date().toISOString() } })
+  await store.replaceAll({ days: {}, meta: {}, plans: [], items: {}, sys: { ...S.sys, clearedAt: new Date().toISOString() } })
   await store.putSync(sync)
   location.reload()
 }
@@ -441,7 +448,7 @@ function refreshSyncView() {
   if (S.tab == 6 && !document.activeElement?.matches('input,select,textarea')) renderKeep()
 }
 
-const localValue = (kind, key, f) => kind === 'day' ? S.days[key]?.[f] : kind === 'meta' ? S.meta[f] : S.plans
+const localValue = (kind, key, f) => kind === 'day' ? S.days[key]?.[f] : kind === 'meta' ? S.meta[f] : kind === 'item' ? S.items[key]?.[f] : S.plans
 
 /** 서버에서 받은 값을 기기에 저장합니다. 다시 보내지 않습니다. */
 function applyUpdates(updates) {
@@ -450,7 +457,9 @@ function applyUpdates(updates) {
   for (const { kind, key, field, value } of updates) {
     if (kind === 'day') { (S.days[key] ??= {})[field] = value; days.add(key) }
     else if (kind === 'meta') { S.meta[field] = value; meta = true }
-    else if (Array.isArray(value)) { setPlans(value); plans = true }
+    else if (kind === 'item') Items.absorb(key, field, value)
+    // 모르는 kind는 무시합니다(나중에 생길 종류의 값이 계획으로 잘못 들어가지 않게).
+    else if (kind === 'plans' && Array.isArray(value)) { setPlans(value); plans = true }
   }
   for (const d of days) {
     if (!Object.values(S.days[d]).some(x => x !== '' && x !== false)) delete S.days[d]
@@ -590,56 +599,6 @@ function savePlan(next, message) {
   toast(message)
 }
 
-// ---------- 운동 환경 프로필 ----------
-
-function saveProfiles(list, activeId) {
-  setMeta('envProfiles', list)
-  setMeta('envActive', activeId || '')
-}
-
-function setProfile(k, v) {
-  const { profiles, active } = profilesOf(S.meta)
-  if (!active) return
-  const list = profiles.map(p => (p.id === active.id ? { ...p, available: [...p.available], wanted: [...p.wanted] } : p))
-  const p = list.find(x => x.id === active.id)
-  const toggle = (arr, id, on) => (on ? [...new Set([...arr, id])] : arr.filter(x => x !== id))
-  if (k.startsWith('av_')) p.available = toggle(p.available, k.slice(3), v)
-  else if (k.startsWith('wa_')) p.wanted = toggle(p.wanted, k.slice(3), v)
-  else if (['name', 'place', 'mode', 'minutes'].includes(k)) p[k] = k === 'name' ? String(v).slice(0, 20) : String(v)
-  saveProfiles(list, p.id)
-  S.reco = null
-}
-
-function addProfile(place) {
-  const { profiles } = profilesOf(S.meta)
-  let name = PLACES[place] || '내 환경', n = 2
-  while (profiles.some(p => p.name === name)) name = `${PLACES[place] || '내 환경'} ${n++}`
-  const p = newProfile({ name, place })
-  saveProfiles([...profiles, p], p.id)
-  S.reco = null
-  S.planMode = 'env'
-  render()
-  toast(`${name} 환경을 만들었어요. 쓸 수 있는 기구를 확인해 주세요.`)
-}
-
-function useProfile(id) {
-  const { profiles } = profilesOf(S.meta)
-  if (!profiles.some(p => p.id === id)) return
-  saveProfiles(profiles, id)
-  S.reco = null
-  render()
-}
-
-function deleteProfile() {
-  const { profiles, active } = profilesOf(S.meta)
-  if (!active || !confirm(`'${active.name}' 환경을 지울까요? 이미 확정한 계획과 운동 기록은 그대로예요.`)) return
-  const list = profiles.filter(p => p.id !== active.id)
-  saveProfiles(list, list[0]?.id)
-  S.reco = null
-  render()
-  toast('환경을 지웠어요.')
-}
-
 // ---------- 대체 운동 ----------
 
 /** 오늘만 바꾸기. 계획은 그대로 두고 그날 기록에 swap{j}로 남깁니다. name이 비면 원래대로. */
@@ -753,11 +712,12 @@ async function restore(el) {
   try { data = parseBackup(JSON.parse(await el.files[0].text()), legacyDates) } catch { el.value = ''; return toast('올바른 백업 파일을 선택하세요.') }
   const n = Object.keys(data.days).length, plans = data.plans.length, foods = data.meta.foods?.length || 0
   const range = n ? Object.keys(data.days).sort() : []
-  const summary = `백업 내용: 기록한 날 ${n}일${n ? ` (${range[0]} ~ ${range.at(-1)})` : ''}, 계획 버전 ${plans}개, 목표 ${data.meta.targets?.length || 0}개, 내 음식 ${foods}개`
+  const items = Object.values(data.items).filter(f => !f.deleted).length
+  const summary = `백업 내용: 기록한 날 ${n}일${n ? ` (${range[0]} ~ ${range.at(-1)})` : ''}, 계획 버전 ${plans}개, 목표 ${data.meta.targets?.length || 0}개, 내 음식 ${foods}개${items ? `, 그 밖의 기록 ${items}건` : ''}`
   if (!confirm(summary + '\n\n지금 기록(' + Object.keys(S.days).length + '일)을 이 내용으로 교체할까요?')) { el.value = ''; return }
   try {
     await store.replaceAll({ ...data, sys: { ...S.sys, restoredAt: new Date().toISOString() } })
-    Object.assign(S, { days: data.days, meta: data.meta })
+    Object.assign(S, { days: data.days, meta: data.meta, items: data.items })
     setPlans(data.plans)
     if (S.syncState.linked) { Sync.trackAll(S.syncState, S); saveSync(); runSync() }
     S.start = clampIndex(dates, S.today)

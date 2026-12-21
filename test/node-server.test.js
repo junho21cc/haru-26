@@ -38,6 +38,7 @@ test('마이그레이션: 처음에는 적용하고, 다시 실행하면 건너�
   const first = await run(['db/migrate.js'], { DATABASE_URL })
   assert.equal(first.code, 0, first.out)
   assert.match(first.out, /적용: 001_init\.sql/)
+  assert.match(first.out, /적용: 002_items\.sql/)
   const again = await run(['db/migrate.js'], { DATABASE_URL })
   assert.equal(again.code, 0, again.out)
   assert.doesNotMatch(again.out, /적용/)

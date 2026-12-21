@@ -5,22 +5,17 @@
 // 새 형식(스키마 2): { days: { '2027-01-01': {...} }, meta: { buy0-3: true, ... } }
 //   하루 기록을 실제 날짜로 저장합니다. 값은 그대로 옮기고 버리지 않습니다.
 
+import { BAD_KEYS, isPlainObject, safeKeys, isData } from './data.js'
+import { isItemField, isItemMap } from './entities.js'
+
 export const LEGACY_KEY = 'haru26-v1'
 export const SCHEMA_VERSION = 2
 export const FORMAT = 'haru'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const DAY_KEY = /^d(\d+)$/
-const isPlainObject = v => !!v && typeof v === 'object' && !Array.isArray(v)
-const BAD_KEYS = ['__proto__', 'constructor', 'prototype']
-const safeKeys = o => Object.keys(o).every(k => !BAD_KEYS.includes(k))
 const isValue = v => typeof v === 'string' || typeof v === 'boolean'
 const isValueMap = v => isPlainObject(v) && safeKeys(v) && Object.values(v).every(isValue)
-/** 내 정보·목표·계획처럼 묶음으로 저장하는 값. JSON 값만, 위험한 키 없이, 깊이 8까지 */
-const isData = (v, depth = 0) => depth <= 8 && (v === null || typeof v === 'string' || typeof v === 'boolean' ||
-  (typeof v === 'number' && Number.isFinite(v)) ||
-  (Array.isArray(v) && v.every(x => isData(x, depth + 1))) ||
-  (isPlainObject(v) && safeKeys(v) && Object.values(v).every(x => isData(x, depth + 1))))
 
 /** 이전 형식 → 새 형식. 범위 밖 날짜 키는 meta의 legacy:키로 보존합니다. */
 export function fromLegacy(records, dates) {
@@ -64,7 +59,8 @@ export function isBackup(x) {
   return isPlainObject(x) && x.format === FORMAT && x.schemaVersion === SCHEMA_VERSION &&
     isPlainObject(x.days) && safeKeys(x.days) && Object.entries(x.days).every(([d, v]) => DATE.test(d) && isDay(v)) &&
     isPlainObject(x.meta) && safeKeys(x.meta) && Object.values(x.meta).every(v => isData(v)) &&
-    (x.plans === undefined || (Array.isArray(x.plans) && isData(x.plans) && x.plans.every(isPlan)))
+    (x.plans === undefined || (Array.isArray(x.plans) && isData(x.plans) && x.plans.every(isPlan))) &&
+    (x.items === undefined || isItemMap(x.items))
 }
 
 /** 하루 기록: 글자·참거짓 값. 식사 음식(foods)만 목록 */
@@ -74,14 +70,15 @@ const isDay = v => isPlainObject(v) && safeKeys(v) && Object.entries(v).every(([
 const isPlan = p => isPlainObject(p) && Number.isInteger(p.v) && DATE.test(p.start) && typeof p.source === 'string' &&
   (p.days === undefined || (Array.isArray(p.days) && p.days.length <= 52 * 7 + 7))
 
-export function toBackup({ days, meta, plans = [] }, exportedAt = new Date().toISOString()) {
-  return { format: FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt, days: compact(days), meta: { ...meta }, plans: structuredClone(plans) }
+/** items(엔티티 문서)는 지운 표시(tombstone)도 함께 담습니다. 복원한 기기가 다른 기기의 삭제를 되살리지 않게 하기 위해서입니다. */
+export function toBackup({ days, meta, plans = [], items = {} }, exportedAt = new Date().toISOString()) {
+  return { format: FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt, days: compact(days), meta: { ...meta }, plans: structuredClone(plans), items: structuredClone(items) }
 }
 
 /** 백업 파일 내용을 새 형식으로. 알 수 없는 형식이면 오류 */
 export function parseBackup(x, dates) {
-  if (isBackup(x)) return { days: structuredClone(x.days), meta: structuredClone(x.meta), plans: structuredClone(x.plans || []) }
-  if (isLegacyBackup(x)) return { ...fromLegacy(x.records, dates), plans: [] }
+  if (isBackup(x)) return { days: structuredClone(x.days), meta: structuredClone(x.meta), plans: structuredClone(x.plans || []), items: structuredClone(x.items || {}) }
+  if (isLegacyBackup(x)) return { ...fromLegacy(x.records, dates), plans: [], items: {} }
   throw new Error('unknown backup format')
 }
 
@@ -91,9 +88,10 @@ export const compact = days =>
 
 /**
  * 동기화로 주고받는 필드 하나가 올바른지. 서버(server/)도 같은 함수로 검사합니다.
- * kind: day(하루 기록 필드) · meta(meta 키) · plans(field 'list' = 계획 버전 목록). value null은 지움.
+ * kind: day(하루 기록 필드) · meta(meta 키) · plans(field 'list' = 계획 버전 목록) · item(엔티티 문서, key '{종류}:{id}'). value null은 지움.
  */
-export function isField(kind, field, value) {
+export function isField(kind, field, value, key) {
+  if (kind === 'item') return isItemField(key, field, value)
   if (typeof field !== 'string' || !field || field.length > 64 || BAD_KEYS.includes(field)) return false
   if (value === null) return true
   if (kind === 'day') return isValue(value) || (field === 'foods' && Array.isArray(value) && value.length <= 200 && isData(value))

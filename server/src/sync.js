@@ -3,9 +3,10 @@
 // - 기록마다 revision, 필드마다 마지막으로 바뀐 revision(field_revs)을 둡니다.
 // - 작업의 baseRevision 뒤에 서버에서 바뀐 필드가 다른 값이면 충돌로 돌려주고, 나머지 필드는 적용합니다.
 import { isField } from '../../web/src/domain/migrate.js'
+import { isItemKey } from '../../web/src/domain/entities.js'
 
 export const MAX_OPS = 100
-const KEY = { day: /^\d{4}-\d{2}-\d{2}$/, meta: /^meta$/, plans: /^plans$/ }
+const KEY = { day: /^\d{4}-\d{2}-\d{2}$/, meta: /^meta$/, plans: /^plans$/, item: { test: isItemKey } }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const equal = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
@@ -19,7 +20,7 @@ export function invalid(op) {
   if (!op.changes || typeof op.changes !== 'object' || Array.isArray(op.changes)) return 'changes'
   const fields = Object.keys(op.changes)
   if (!fields.length || fields.length > 300) return 'changes'
-  for (const f of fields) if (!isField(op.kind, f, op.changes[f])) return 'field:' + f
+  for (const f of fields) if (!isField(op.kind, f, op.changes[f], op.key)) return 'field:' + f
   return null
 }
 

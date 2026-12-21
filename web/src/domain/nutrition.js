@@ -11,12 +11,23 @@ export const ACTIVITY = {
   very: { pal: 2.00, label: '육체노동 또는 매우 많은 활동' },
 }
 
+/** 주 목표. 키는 저장값이라 바꾸지 않습니다(lose는 예전 '체중·체지방 감소'를 그대로 이어받음). */
 export const GOALS = {
-  lose: '체중·체지방 감소',
+  lose: '체중 감량',
+  fatLoss: '체지방 감소(근육 유지)',
   maintain: '유지',
   fitness: '체력 향상',
   gain: '근육 증가',
+  strength: '근력 향상',
+  custom: '직접 정하기',
 }
+
+/**
+ * 열량·운동 계산에 쓰는 기본 목표. 새 목표는 기존 네 가지 계산 중 하나를 씁니다.
+ *  fatLoss → lose(단백질 1.6g/kg는 감량과 같음), strength → gain(무게를 올리는 운동 우선, 열량은 유지에 가까운 +5%),
+ *  custom → maintain(열량은 직접 입력으로 정하는 것을 권장)
+ */
+export const baseGoal = type => ({ fatLoss: 'lose', strength: 'gain', custom: 'maintain' })[type] || type
 
 // 2025 한국인 영양소 섭취기준. [단백질 권장 g, 식이섬유 충분 g, 나트륨 위험감소 기준 mg, 물·음료·우유 mL]
 const KDRI = {
@@ -44,6 +55,19 @@ export const bmr = ({ sex, kg, cm, age }) => 10 * kg + 6.25 * cm - 5 * age + (se
 export function bodyComposition(kg, fatPct) {
   const fatKg = kg * fatPct / 100
   return { fatKg, leanKg: kg - fatKg }
+}
+
+/**
+ * 체지방률(bodyFat %)과 체지방량(fatKg kg)을 서로 계산합니다(PRF-08). 입력한 값은 측정값으로 표시합니다.
+ * 둘 다 입력했으면 둘 다 그대로 씁니다. 결과 { pct, fatKg, leanKg, measured: { pct, fatKg } } 또는 null
+ */
+export function fatFigures({ kg, bodyFat, fatKg } = {}) {
+  const w = Number(kg), p = bodyFat === '' || bodyFat == null ? NaN : Number(bodyFat), f = fatKg === '' || fatKg == null ? NaN : Number(fatKg)
+  if (!(w > 0)) return null
+  const hasP = p > 0 && p < 100, hasF = f > 0 && f < w
+  if (!hasP && !hasF) return null
+  const pct = hasP ? p : f / w * 100, fat = hasF ? f : w * p / 100
+  return { pct, fatKg: fat, leanKg: w - fat, measured: { pct: hasP, fatKg: hasF } }
 }
 
 const round10 = x => Math.round(x / 10) * 10

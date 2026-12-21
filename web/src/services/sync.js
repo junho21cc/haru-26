@@ -24,10 +24,11 @@ export function track(state, kind, key, field, value) {
 }
 
 /** 기기의 모든 값을 보낼 작업으로 만듭니다. 처음 연결하거나 백업을 복원한 뒤에 씁니다. */
-export function trackAll(state, { days, meta, plans }) {
+export function trackAll(state, { days, meta, plans, items = {} }) {
   for (const [date, values] of Object.entries(days)) for (const [f, v] of Object.entries(values)) track(state, 'day', date, f, v)
   for (const [f, v] of Object.entries(meta)) if (v !== undefined) track(state, 'meta', 'meta', f, v)
   if (plans.length) track(state, 'plans', 'plans', 'list', plans)
+  for (const [key, fields] of Object.entries(items)) for (const [f, v] of Object.entries(fields)) track(state, 'item', key, f, v)
 }
 
 /** 보낼 작업. 기준 revision이 다른 필드는 나눠서 보냅니다(한 작업에 기준이 하나라서). */
