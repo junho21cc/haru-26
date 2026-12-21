@@ -35,7 +35,7 @@ function setSaveState(state) {
 
 /** 서버가 있는 주소에서 로그인하지 않았으면 가입·로그인 화면만 보여 줍니다. GitHub Pages처럼 서버가 없는 주소는 지금처럼 열립니다. */
 function locked() {
-  const sv = S.server, st = S.syncState
+  const sv = S.server, st = S.syncState || {}
   if (sv.me) return false
   if (sv.available) return true
   return !!st.apiSeen && !st.owner && (sv.available === null || sv.offline)
@@ -675,6 +675,7 @@ async function restore(el) {
 // ---------- 날짜 갱신 ----------
 
 function refreshToday() {
+  if (!S.syncState) return // 시작(start)이 끝나기 전에는 그리지 않음
   const t = kstDate()
   if (t == S.today || document.activeElement?.matches('input,select,textarea')) return
   const wasToday = S.i == S.start
