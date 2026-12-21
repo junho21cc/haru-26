@@ -1,8 +1,9 @@
 // 식품·식단 입력 동작. 규칙은 domain/food.js, 저장은 actions/items.js
-import { S } from '../state.js'
+import { S, dates } from '../state.js'
 import { ctx } from './context.js'
 import * as Items from './items.js'
-import { listOf, stableId } from '../domain/entities.js'
+import { listOf, stableId, newId } from '../domain/entities.js'
+import { stock, linkEntry, entryMoveKeys, freshEntry } from '../domain/inventory.js'
 import { portionOf, quickEntry, foodFromForm, foodsFromLegacy, unitOf } from '../domain/food.js'
 
 export const MAX_MEAL_ITEMS = 30
@@ -11,14 +12,97 @@ export const myFoods = () => listOf(S.items, 'food')
 export const savedMeals = () => listOf(S.items, 'meal')
 const dayFoods = () => (Array.isArray(S.d.foods) ? S.d.foods : [])
 
-/** 하루 기록에 음식을 더합니다. */
+const won = v => Math.round(v).toLocaleString('ko-KR') + '원'
+const qty = v => (Math.round(v * 100) / 100).toLocaleString('ko-KR')
+
+/**
+ * 기록 하나를 재고와 연결합니다: 새 id를 주고, 그 식품 재고가 있으면 FEFO로 빼는 변동을 정해진 id로 저장합니다.
+ * 결과: 연결한 기록(재고가 없거나 식품이 아니면 그대로)
+ */
+function link(entry, date, v = 1) {
+  const e = { ...freshEntry(structuredClone(entry)), id: entry.id || newId() }
+  const food = e.src && S.items[e.src]
+  if (!food || food.deleted) return e
+  const r = linkEntry(e, food, stock(S.items, date), date, v)
+  if (!r) return e
+  for (const m of r.moves) Items.add('move', m.fields, { id: stableId(...m.id.split('.')) })
+  return { ...e, inv: r.inv }
+}
+
+/** 기록의 재고 차감을 되돌립니다(원래 배치로 복원). */
+function unlink(entry) {
+  for (const key of entryMoveKeys(entry)) if (S.items[key] && !S.items[key].deleted) Items.remove(key)
+}
+
+function stockNote(list) {
+  const took = list.filter(e => e.inv?.take?.length), short = list.filter(e => e.inv?.short > 0), unit = list.filter(e => e.inv?.why === 'unit')
+  if (!took.length && !short.length && !unit.length) return ''
+  const parts = took.map(e => `${e.name} ${qty(e.inv.need - e.inv.short)}${e.inv.unit}`)
+  let msg = parts.length ? `재고에서 ${parts.join(', ')} 뺐어요` : ''
+  const cost = took.reduce((s, e) => (s === null || e.inv.cost === null ? null : s + e.inv.cost), 0)
+  if (took.length && cost !== null) msg += ` (원가 ${won(cost)})`
+  if (short.length) msg += `${msg ? '. ' : ''}재고가 모자라 ${short.map(e => e.name).join(', ')}의 일부는 재고 밖으로 기록했어요`
+  if (unit.length) msg += `${msg ? '. ' : ''}${unit.map(e => e.name).join(', ')}은(는) 재고 단위로 바꿀 수 없어 빼지 않았어요`
+  return msg + '.'
+}
+
+/** 하루 기록에 음식을 더합니다. 내 식품이고 재고가 있으면 재고에서 뺍니다. */
 export function pushFoods(list) {
   const add = list.filter(Boolean)
   if (!add.length) return false
   if (dayFoods().length + add.length > 200) { ctx.toast('하루에 음식은 200개까지 기록할 수 있어요.'); return false }
-  ctx.setDay('foods', [...dayFoods(), ...structuredClone(add)])
+  const date = dates[S.i]
+  const linked = add.map(e => link({ ...e, id: null }, date))
+  ctx.setDay('foods', [...dayFoods(), ...linked])
   ctx.renderKeep()
+  const note = stockNote(linked)
+  if (note) ctx.toast(note)
   return true
+}
+
+/** n번째 음식을 뺍니다. 재고에서 뺀 것은 되돌립니다. */
+export function removeEntry(n) {
+  const list = dayFoods(), e = list[n]
+  if (!e) return
+  unlink(e)
+  const rest = list.filter((_, i) => i !== n)
+  ctx.setDay('foods', rest.length ? rest : '')
+  ctx.renderKeep()
+  if (e.inv?.take?.length) ctx.toast('재고를 되돌렸어요.')
+}
+
+/** 이 음식은 재고에서 빼지 않기(외식·가족 음식 등). 뺀 것은 되돌립니다. */
+export function skipStock(n) {
+  const list = [...dayFoods()], e = list[n]
+  if (!e?.inv) return
+  unlink(e)
+  list[n] = { ...e, inv: { v: e.inv.v || 1, skipped: true } }
+  ctx.setDay('foods', list)
+  ctx.renderKeep()
+  ctx.toast('재고에서 빼지 않았어요.')
+}
+
+/** 다시 재고에서 빼기(빼지 않기를 취소). 버전을 올려 새 변동 id로 만듭니다. */
+export function useStock(n) {
+  const list = [...dayFoods()], e = list[n]
+  if (!e?.src) return
+  unlink(e)
+  const next = link({ ...e, inv: undefined }, dates[S.i], (e.inv?.v || 1) + 1)
+  next.id = e.id || next.id
+  list[n] = next
+  ctx.setDay('foods', list)
+  ctx.renderKeep()
+  ctx.toast(stockNote([next]) || '이 식품의 재고가 없어요.')
+}
+
+/** 하루 음식 목록을 통째로 바꿉니다(식단 복사). 지금 기록의 차감은 되돌리고 새 기록으로 다시 뺍니다. */
+export function replaceFoods(list) {
+  for (const e of dayFoods()) unlink(e)
+  const date = dates[S.i]
+  const linked = (list || []).map(e => link({ ...e, id: null }, date))
+  ctx.setDay('foods', linked.length ? linked : '')
+  const note = stockNote(linked)
+  if (note) ctx.toast(note)
 }
 
 /** 내 식품을 먹은 양만큼 넣습니다. */
@@ -63,7 +147,7 @@ export function saveMeal(name) {
   const n = String(name || '').trim().slice(0, 30)
   if (!n) return ctx.toast('식사 이름을 입력하세요.')
   // 저장할 때의 값을 복사합니다. 나중에 식품을 고쳐도 저장된 식사는 그대로입니다.
-  Items.add('meal', { name: n, items: structuredClone(items) })
+  Items.add('meal', { name: n, items: structuredClone(items).map(freshEntry) })
   ctx.toast(`'${n}'을(를) 저장했어요.`)
 }
 

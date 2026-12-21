@@ -8,6 +8,7 @@
 //   batch 배치 키 · kind 아래 MOVE_KINDS · delta 수량 변화(부호 있음) · date · note
 // 현재 수량 = qty + Σ delta, 남은 가치 = 현재 수량 × 단가. 둘 다 저장하지 않고 계산합니다.
 import { daysBetween } from './dates.js'
+import { toBasis } from './food.js'
 
 export const MOVE_KINDS = { eat: '먹음', discard: '버림', share: '가족·나눔', lost: '분실', return: '반품', count: '재고 맞추기', adjust: '수정' }
 /** 줄어드는 종류(입력은 양수, 저장은 음수) */
@@ -156,4 +157,59 @@ export function linkableLines(txns, items, cats, since) {
     })
   }
   return out.sort((a, b) => b.date.localeCompare(a.date))
+}
+
+// ---------- 먹은 음식 → 재고 차감 (6-5) ----------
+// 하루 기록의 음식(entry)에 id와 inv { v 버전, unit 재고 단위, need, take [{ b 배치 키, q 양 }], short, cost, why }를 둡니다.
+// 차감 변동의 id는 eat.{기록 id}.{버전}.{배치 id}라 같은 기록을 다시 저장하거나 재시도해도 한 번만 생깁니다.
+// 되돌릴 때는 그 변동들에 지움 표시를 하고(원래 배치로 복원), 다시 뺄 때는 버전을 올려 새 id로 만듭니다.
+
+/** 먹은 양을 다른 단위로. 식품의 단위 환산을 거치고, 못 바꾸면 null */
+export function amountIn(food, amount, unit, target) {
+  const basis = toBasis(food, amount, unit)
+  if (basis === null) return null
+  if (target === food.basisUnit) return round(basis)
+  const per = toBasis(food, 1, target)
+  return per ? round(basis / per) : null
+}
+
+const idPart = key => key.slice(key.indexOf(':') + 1)
+/** 차감 변동 id */
+export const eatMoveId = (entryId, v, batchKey) => `eat.${entryId}.${v}.${idPart(batchKey)}`
+
+/**
+ * 기록 하나의 차감 계획. food는 식품 문서, list는 stock() 결과, date는 먹은 날, v는 버전.
+ * 결과 { inv, moves: [{ id, fields }] }. 그 식품 재고가 없으면 null(차감 안 함).
+ */
+export function linkEntry(entry, food, list, date, v = 1) {
+  const mine = list.filter(b => b.food === entry.src && b.state.left > 0)
+  if (!mine.length || !entry.id) return null
+  // 먹은 단위로 바꿀 수 있는 재고 단위 중 소비기한이 가장 빠른 묶음의 단위
+  const usable = mine.map(b => ({ b, need: amountIn(food, entry.amount, entry.unit, b.unit) })).filter(x => x.need !== null)
+  if (!usable.length) return { inv: { v, why: 'unit' }, moves: [] }
+  const unit = usable[0].b.unit, need = usable[0].need
+  const p = plan(mine.filter(b => b.unit === unit), need, date)
+  const inv = { v, unit, need, take: p.take.map(t => ({ b: t.key, q: t.qty })), short: p.short, cost: p.cost }
+  if (p.expired.length) inv.expired = p.expired.length
+  const moves = p.take.map(t => ({ id: eatMoveId(entry.id, v, t.key), fields: { batch: t.key, kind: 'eat', delta: -t.qty, date, note: entry.name.slice(0, 40), entry: entry.id } }))
+  return { inv, moves }
+}
+
+/** 기록의 차감 변동 키들(되돌릴 때) */
+export const entryMoveKeys = entry => (entry?.inv?.take || []).map(t => 'move:' + eatMoveId(entry.id, entry.inv.v, t.b))
+
+/** 다른 날로 복사하거나 저장된 식사로 넣을 때: 기록 id와 차감 정보는 새로 만듭니다. */
+export const freshEntry = e => { const { id, inv, ...rest } = e; return rest }
+
+/** 하루 섭취 원가 { cost 아는 원가 합, unknown 원가 모르는 차감 수, short 재고 밖 섭취 수, linked 차감한 음식 수 } */
+export function intakeCost(entries) {
+  const out = { cost: 0, unknown: 0, short: 0, linked: 0 }
+  for (const e of entries || []) {
+    const inv = e?.inv
+    if (!inv || !inv.take) continue
+    if (inv.take.length) out.linked++
+    if (inv.take.length && inv.cost === null) out.unknown++; else out.cost += inv.cost || 0
+    if (inv.short > 0) out.short++
+  }
+  return out
 }

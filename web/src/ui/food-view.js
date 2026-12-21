@@ -7,6 +7,7 @@ import { icon, esc, check, field, link } from './html.js'
 import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor } from '../domain/food.js'
 import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
 import { inventory } from './inventory-view.js'
+import { intakeCost } from '../domain/inventory.js'
 
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 const STATES = { plan: '계획대로', changed: '바꿔 먹음', skip: '안 먹음' }
@@ -41,7 +42,7 @@ export function food() {
     const s = mealState(S.d, k)
     return `<div class=card><div class=row><span class=tag>${label} · ${time.slice(4)}</span><small>계획 원가 ${meal[2 + k * 2]}원</small></div><b>${esc(meal[1 + k * 2])}</b><p class=sub>${k ? '곰곰 즉석백미밥 210g 1개 · 채소와 김치' : '우유 약 286mL · 견과 20g · 과일 약 143g(구매량 기준)'}</p>${future ? '' : `<div class="grid three">${Object.entries(STATES).map(([v, t]) => `<button class="soft small ${s === v ? 'on' : ''}" aria-pressed="${s === v}" data-action="meal" data-k="${k}" data-v="${v}">${t}</button>`).join('')}</div>`}</div>`
   }).join('')
-  const list = foods().map((f, n) => `<div class="line row"><div class=grow><b>${esc(f.name)}</b> <small>${esc(f.amount)}${esc(f.unit)}</small><br><small>${f.kcal === '' ? '열량 모름' : n0(num(f.kcal)) + 'kcal'} · 단백질 ${f.protein === '' ? '모름' : esc(f.protein) + 'g'}${f.sodium !== '' && f.sodium != null ? ' · 나트륨 ' + esc(f.sodium) + 'mg' : ''}</small></div><button class="soft small" aria-label="${esc(f.name)} 빼기" data-action="food-remove" data-n="${n}">빼기</button></div>`).join('')
+  const list = foods().map((f, n) => `<div class="line row"><div class=grow><b>${esc(f.name)}</b> <small>${esc(f.amount)}${esc(f.unit)}</small><br><small>${f.kcal === '' ? '열량 모름' : n0(num(f.kcal)) + 'kcal'} · 단백질 ${f.protein === '' ? '모름' : esc(f.protein) + 'g'}${f.sodium !== '' && f.sodium != null ? ' · 나트륨 ' + esc(f.sodium) + 'mg' : ''}</small>${stockLine(f, n)}</div><button class="soft small" aria-label="${esc(f.name)} 빼기" data-action="food-remove" data-n="${n}">빼기</button></div>`).join('') + costLine(foods())
   const add = addSection(list)
   const water = `<h2>물·음료</h2><div class="card row"><div><strong id=water>${n0(num(S.d.water))}</strong> mL${S.meta.targets?.length && S.meta.targets.at(-1).water ? ` / ${n0(S.meta.targets.at(-1).water)}` : ''}</div><span class=row><button class="soft small" data-action="water" data-ml="200">+200</button><button class="soft small" data-action="water" data-ml="500">+500</button><button class="soft small" data-action="water" data-ml="0">0</button></span></div>`
   const logs = future ? '<p class=muted>예정된 날이에요. 계획 식단만 볼 수 있고, 그날이 되면 기록할 수 있어요.</p>' : `<div class=card><h3>프로틴</h3>${check('s1', '첫 번째 스쿱') + check('s2', '두 번째 스쿱')}<small>계획 식단의 열량·단백질 추정치에 2스쿱이 들어 있어요.</small></div>${add}${water}
@@ -64,6 +65,25 @@ export function foodResults() {
   return shown.map(f => `<div class="line row food-hit"><button class="soft small star" aria-pressed="${!!f.fav}" aria-label="${esc(f.name)} 즐겨찾기" data-action="food-fav" data-key="${esc(f.key)}">${f.fav ? '★' : '☆'}</button><div class=grow><b>${esc(f.name)}</b>${f.brand ? ` <small>${esc(f.brand)}</small>` : ''}<br><small>${per(f)}</small></div>
 <input type=number min=0 step=any inputmode=decimal aria-label="${esc(f.name)} 먹은 양" value="${esc(f.basis)}" class=amt><select aria-label="${esc(f.name)} 단위" class=unit>${unitsFor(f).map(u => `<option>${esc(u)}</option>`).join('')}</select><button class="soft small" data-action="food-put" data-key="${esc(f.key)}">넣기</button></div>`).join('') +
     (hits.length > shown.length ? `<p class=sub>${hits.length - shown.length}개 더 있어요. 이름을 더 입력해 찾으세요.</p>` : '')
+}
+
+const qty2 = v => (Math.round(v * 100) / 100).toLocaleString('ko-KR')
+/** 음식 하나의 재고 차감 상태 */
+function stockLine(f, n) {
+  const inv = f.inv
+  if (!inv) return ''
+  if (inv.skipped) return `<br><small>재고에서 빼지 않음</small> <button class="soft small" data-action="food-use-stock" data-n="${n}">재고에서 빼기</button>`
+  if (inv.why === 'unit') return `<br><small class=warn-text>재고 단위로 바꿀 수 없어 빼지 않았어요. 식품에 단위 환산을 넣어 주세요.</small>`
+  const unit = inv.unit === 'ml' ? 'mL' : esc(inv.unit)
+  const took = Math.round((inv.need - inv.short) * 100) / 100
+  return `<br><small>재고 −${qty2(took)}${unit} · 원가 ${inv.cost === null ? '모름' : inv.cost.toLocaleString('ko-KR') + '원'}${inv.short > 0 ? ` · <b class=warn-text>재고 밖 ${qty2(inv.short)}${unit}</b>` : ''}${inv.expired ? ' · 소비기한 지난 묶음은 빼지 않음' : ''}</small> <button class="soft small" data-action="food-skip-stock" data-n="${n}">재고에서 빼지 않기</button>`
+}
+
+/** 하루 섭취 원가. 결제액(가계부)과 섞지 않는 "식단 비용" 지표입니다. */
+function costLine(list) {
+  const c = intakeCost(list)
+  if (!c.linked) return ''
+  return `<p class=sub>재고에서 먹은 원가 ${c.cost.toLocaleString('ko-KR')}원${c.unknown ? ` · 원가 모름 ${c.unknown}개` : ''}${c.short ? ` · 재고 밖 섭취 ${c.short}개` : ''} <small>(장 본 금액은 가계부에만 들어가요)</small></p>`
 }
 
 /** 공공 식품영양성분 DB 검색 결과. 검색어를 입력하고 버튼을 눌렀을 때만 서버에 보냅니다(검색어만 전송). */
