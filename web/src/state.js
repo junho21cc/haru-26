@@ -25,6 +25,8 @@ export const S = {
   foodQuery: '',   // 식단 화면 내 식품 찾기
   foodEdit: null,  // 고치는 식품 키 또는 'new'
   foodManage: false,
+  txnDraft: null,  // 생활비 입력 초안 (domain/ledger.js emptyDraft)
+  txnEdit: null,   // 고치는 거래 키
   // 통계 기간, 휴식 타이머
   period: 'month', custom: {}, timerEnd: 0,
   // 서버 동기화: available(이 주소에 API가 있는지, 확인 전 null), me(로그인 정보), status, lastSync

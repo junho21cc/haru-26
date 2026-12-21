@@ -14,6 +14,9 @@ import { icon, art, esc, won, range, bar, short, field, check, link } from './ht
 import { profile, macros } from './profile-view.js'
 import { plan } from './plan-view.js'
 import { currentTarget } from '../domain/profile.js'
+import { money, totals, monthTotals } from './money-view.js'
+import { byParent, balances, catLabel } from '../domain/ledger.js'
+import { txns, cats, accs } from '../actions/ledger.js'
 
 /** 출석: 완료나 일부 완료 */
 const done = j => ['done', 'partial'].includes(status(j))
@@ -113,20 +116,13 @@ function work() {
   return workout(extra(), dict + sync())
 }
 
-const cats = ['장보기', '프로틴', '헬스장', '주거·공과금·통신', '기타']
 const monthDays = () => range(0, dates.length).filter(j => mon(j) == S.m)
-const spend = k => sum(monthDays(), j => entry(j)['cost' + k])
-const cost = () => sum(range(0, 5), spend)
-
-export function totals() {
-  const a = P.budget[S.m], left = num(a[5]) - cost()
-  return `<div class=card><small>${a[0]} 입력 지출 / 계획</small><div class=row><strong>${won(cost())}</strong><b>${a[5]}원</b></div>${bar(cost(), num(a[5]))}<p>${left < 0 ? '예산 초과' : '남은 예산'} ${won(Math.abs(left))}</p>${cats.map((c, k) => '<div class="row line"><b>' + c + '</b><span>' + won(spend(k)) + ' <small>/ ' + (k == 4 ? '미정' : a[k + 1] + '원') + '</small></span></div>').join('')}</div>`
-}
+export { totals }
 
 function cash() {
   const { w, i } = S, sh = P.shop[w]
-  const shop = sh ? `<h2>${w + 1}주차 장보기</h2><p>구매 예정 ${short(w * 7)} · ${sh[0]}원</p><div class=card>${P.items.map(([n, u, q, price], j) => +sh[j + 1] ? `<div class="line row"><div>${check('buy' + w + '-' + j, n, 'meta')}<small>${q}${u} × ${sh[j + 1]}</small></div><b>${won(num(price) * num(sh[j + 1]))}</b></div>` : '').join('')}</div><small>체크는 구매 확인용이에요. 실제 결제액은 위에 입력하세요.</small>` : '<p class=muted>이 주에는 장보기 계획이 없어요. 장보기 목록은 기존 26주 계획에만 있어요.</p>'
-  return `<h1>생활비</h1><div id=total>${totals()}</div><h2>${short(i)} 결제 기록</h2><div class=card><div class=grid>${cats.map((c, k) => field('cost' + k, c + '(원)')).join('')}${field('support', '받은 지원금(원)')}${field('used', '지원금 중 사용(원)')}${field('memo', '사용처 메모', 'text')}</div><small>항목별 당일 합계를 입력하세요. 지원금 사용액은 지출 합계에 다시 더해지지 않아요.</small></div>${shop}${sync()}`
+  const shop = sh ? `<h2>${w + 1}주차 장보기</h2><p>구매 예정 ${short(w * 7)} · ${sh[0]}원</p><div class=card>${P.items.map(([n, u, q, price], j) => +sh[j + 1] ? `<div class="line row"><div>${check('buy' + w + '-' + j, n, 'meta')}<small>${q}${u} × ${sh[j + 1]}</small></div><b>${won(num(price) * num(sh[j + 1]))}</b></div>` : '').join('')}</div><small>체크는 구매 확인용이에요. 실제 결제액은 위 기록하기에 입력하세요.</small>` : '<p class=muted>이 주에는 장보기 계획이 없어요. 장보기 목록은 기존 26주 계획에만 있어요.</p>'
+  return `${money()}${shop}${sync()}`
 }
 
 function stats() {
@@ -136,11 +132,11 @@ function stats() {
 
 export function report() {
   const a = monthDays(), m = S.m, n = a.filter(done).length, plan = a.filter(isWorkoutDay).length
-  const got = sum(a, j => entry(j).support), used = sum(a, j => entry(j).used), known = k => a.some(j => !!entry(j)[k])
+  const t = monthTotals(), all = cats(), top = byParent(t.byCat, all), bal = balances(txns(), accs())
   return [(a.length ? dates[a[0]].slice(0, 4) : '') + '년 ' + P.budget[m][0] + ' 가족 요약', '계획 기간 동안 운동과 식사 습관을 만들고 매월 기록을 점검합니다.', '', '운동 출석  ' + n + ' / ' + plan + '회 계획', '기록한 운동 시간  ' + sum(a, j => entry(j).min) + '분',
     ...(S.health ? ['kg', 'waist'].map((k, h) => { const v = a.filter(j => num(entry(j)[k]) > 0); return ['체중', '허리둘레'][h] + '  ' + (v.length ? [entry(v[0])[k], entry(v.at(-1))[k]].join(' → ') + ['kg', 'cm'][h] : '미기록') }) : []),
-    '', '월 예산  ' + P.budget[m][5] + '원', '입력한 지출  ' + won(cost()), ...cats.map((c, k) => c + '  ' + (known('cost' + k) ? won(spend(k)) : '미기록')), '',
-    '이번 달 받은 지원금  ' + (known('support') ? won(got) : '미기록'), '지원금 사용액  ' + (known('used') ? won(used) : '미기록'), '이번 달 지원금 잔액  ' + (known('support') && known('used') ? won(got - used) : '확인 필요'), '',
+    '', '월 예산  ' + P.budget[m][5] + '원', '기록한 지출  ' + won(t.expense), ...Object.entries(top).filter(([k, v]) => v && all.find(c => c.key === k)?.flow !== 'income').map(([k, v]) => catLabel(all, k) + '  ' + won(v)), '',
+    '이번 달 받은 지원금  ' + (t.byCat['category:in.support'] ? won(t.byCat['category:in.support']) : '미기록'), '지원금 계좌 잔액  ' + won(bal['account:support'] || 0), '',
     '다음 계획  ' + (S.meta['plan' + m] || '출석과 실제 지출을 함께 확인하고 다음 예산을 상의합니다.'), '', '직접 기록한 항목만 합산했습니다. 미기록 금액은 포함되지 않습니다.'].join('\n')
 }
 
