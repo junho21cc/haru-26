@@ -1,0 +1,179 @@
+// 식품과 영양 계산 (doc/food-database.md). 화면·저장소와 상관없는 순수 함수만 둡니다.
+//
+// 식품 문서(엔티티 종류 food, domain/entities.js) 필드
+//   name 이름 · brand 브랜드(선택) · basis 영양 기준량(숫자) · basisUnit 기준 단위(g · ml · 개 · 인분 · 봉지 · 스쿱)
+//   kcal · carb · protein · fat · sodium (기본) · sugar · satFat · transFat · fiber · chol · ca · fe · k (상세)
+//     값이 없으면 키가 없습니다(미입력). 0은 실제 0입니다.
+//   units { 단위: 기준 단위로 몇 } 식품별 단위. 예: 기준이 g인 즉석밥 { 개: 210 }
+//   gPerMl 1ml가 몇 g인지(선택). 없으면 g과 ml를 서로 바꾸지 않습니다.
+//   fav 즐겨찾기 · allergens [알레르기] · source 'user' | 'legacy'(예전 내 음식에서 옮김) · legacyIndex
+//
+// 하루 기록의 음식(foods 목록)은 먹을 때의 값을 복사해 둡니다. 식품을 고쳐도 지난 기록은 그대로입니다.
+//   { name, amount, unit, kcal, protein, carb, fat, sodium, (상세 영양), src: 식품 키, basis: '100g' }
+//   기본 영양의 미입력은 ''(예전 형식과 같음), 상세 영양의 미입력은 키 없음.
+
+export const NUTRIENTS = [
+  { key: 'kcal', label: '열량', unit: 'kcal', basic: true },
+  { key: 'carb', label: '탄수화물', unit: 'g', basic: true },
+  { key: 'protein', label: '단백질', unit: 'g', basic: true },
+  { key: 'fat', label: '지방', unit: 'g', basic: true },
+  { key: 'sodium', label: '나트륨', unit: 'mg', basic: true },
+  { key: 'sugar', label: '당류', unit: 'g' },
+  { key: 'fiber', label: '식이섬유', unit: 'g' },
+  { key: 'satFat', label: '포화지방', unit: 'g' },
+  { key: 'transFat', label: '트랜스지방', unit: 'g' },
+  { key: 'chol', label: '콜레스테롤', unit: 'mg' },
+  { key: 'ca', label: '칼슘', unit: 'mg' },
+  { key: 'fe', label: '철', unit: 'mg' },
+  { key: 'k', label: '칼륨', unit: 'mg' },
+]
+export const BASIC = NUTRIENTS.filter(n => n.basic).map(n => n.key)
+export const DETAIL = NUTRIENTS.filter(n => !n.basic).map(n => n.key)
+
+/** 기준 단위. 무게·부피가 아닌 단위는 그 단위로만(또는 식품별 단위로) 계산합니다. */
+export const BASIS_UNITS = ['g', 'ml', '개', '인분', '봉지', '스쿱']
+const MASS = { mg: 0.001, g: 1, kg: 1000 }
+const VOLUME = { ml: 1, l: 1000 }
+
+/** 단위 이름 정리: mL·ML → ml, L → l */
+export const unitOf = u => {
+  const s = String(u ?? '').trim()
+  return /^(m?l)$/i.test(s) ? s.toLowerCase() : /^(mg|g|kg)$/i.test(s) ? s.toLowerCase() : s
+}
+const label = u => ({ ml: 'mL', l: 'L' })[u] || u
+
+const has = v => typeof v === 'number' && Number.isFinite(v)
+const round1 = x => Math.round(x * 10) / 10
+
+/**
+ * 먹은 양을 식품의 기준 단위로 바꿉니다. 바꿀 수 없으면 null.
+ * 순서: 같은 단위 → 무게끼리·부피끼리 → 식품별 단위 → (gPerMl이 있을 때만) 무게 ↔ 부피
+ */
+export function toBasis(food, amount, unit) {
+  const a = Number(amount), u = unitOf(unit), b = unitOf(food?.basisUnit)
+  if (!(a >= 0) || !b) return null
+  if (u === b) return a
+  if (MASS[u] && MASS[b]) return a * MASS[u] / MASS[b]
+  if (VOLUME[u] && VOLUME[b]) return a * VOLUME[u] / VOLUME[b]
+  const per = food.units?.[u]
+  if (has(per) && per > 0) return a * per
+  const gml = food.gPerMl
+  if (has(gml) && gml > 0) {
+    if (MASS[u] && VOLUME[b]) return a * MASS[u] / gml / VOLUME[b]
+    if (VOLUME[u] && MASS[b]) return a * VOLUME[u] * gml / MASS[b]
+  }
+  return null
+}
+
+/** 이 식품에 쓸 수 있는 먹은 양 단위 목록 */
+export function unitsFor(food) {
+  const b = unitOf(food.basisUnit), out = [b]
+  if (MASS[b]) out.push(...Object.keys(MASS))
+  if (VOLUME[b]) out.push(...Object.keys(VOLUME))
+  out.push(...Object.keys(food.units || {}))
+  if (has(food.gPerMl) && food.gPerMl > 0) out.push(...(MASS[b] ? ['ml'] : VOLUME[b] ? ['g'] : []))
+  return [...new Set(out)].map(label)
+}
+
+/**
+ * 식품과 먹은 양으로 하루 기록에 넣을 음식. 단위를 바꿀 수 없으면 null.
+ *  실제 섭취 영양 = 기준 영양 × 먹은 양(기준 단위) ÷ 기준량
+ */
+export function portionOf(food, amount, unit, key) {
+  const base = toBasis(food, amount, unit)
+  if (base === null || !(food.basis > 0)) return null
+  const r = base / food.basis
+  const out = { name: food.name, amount: String(amount), unit: label(unitOf(unit)) }
+  for (const k of BASIC) out[k] = has(food[k]) ? round1(food[k] * r) : ''
+  for (const k of DETAIL) if (has(food[k])) out[k] = round1(food[k] * r)
+  if (key) out.src = key
+  out.basis = food.basis + label(unitOf(food.basisUnit))
+  return out
+}
+
+/** 열량만 아는 음식. 나머지는 미입력 */
+export function quickEntry(kcal, name = '') {
+  return { name: String(name).trim().slice(0, 40) || '빠른 입력', amount: '1', unit: '회', kcal: Number(kcal), protein: '', carb: '', fat: '', sodium: '' }
+}
+
+/**
+ * 음식 목록의 영양 합계. 미입력은 더하지 않고 개수를 셉니다.
+ * 결과 { kcal: { sum, missing }, ... , count }
+ */
+export function totals(foods = []) {
+  const out = { count: foods.length }
+  for (const { key } of NUTRIENTS) out[key] = { sum: 0, missing: 0 }
+  for (const f of foods) {
+    for (const { key } of NUTRIENTS) {
+      const v = f[key]
+      if (v === '' || v == null || !Number.isFinite(Number(v))) out[key].missing++
+      else out[key].sum = round1(out[key].sum + Number(v))
+    }
+  }
+  return out
+}
+
+/**
+ * 입력 칸(문자열) → 식품 문서 필드. 빈 칸은 null(미입력: 새 문서에서는 키를 만들지 않고, 고칠 때는 지움).
+ * 결과 { fields, problems: [문구] }
+ */
+export function foodFromForm(form) {
+  const problems = [], fields = {}
+  const text = (v, max) => String(v ?? '').trim().slice(0, max)
+  fields.name = text(form.name, 40)
+  if (!fields.name) problems.push('이름을 입력해 주세요.')
+  fields.brand = text(form.brand, 40) || null
+  const basis = Number(form.basis), unit = unitOf(form.basisUnit)
+  if (!(basis > 0 && basis <= 10000)) problems.push('기준량은 0보다 크고 10,000 이하로 입력해 주세요.')
+  if (!BASIS_UNITS.includes(unit)) problems.push('기준 단위를 골라 주세요.')
+  fields.basis = basis
+  fields.basisUnit = unit
+  for (const { key, label: name } of NUTRIENTS) {
+    const raw = form[key]
+    if (raw === '' || raw == null) { fields[key] = null; continue }
+    const v = Number(raw)
+    if (!(v >= 0 && v <= 100000)) { problems.push(name + ' 값을 확인해 주세요.'); continue }
+    fields[key] = v
+  }
+  // 무게·부피 기준이면 100당 값으로 말이 되는지 확인합니다(순수 지방 약 900kcal/100g).
+  if (MASS[unit] || VOLUME[unit]) {
+    const per100 = k => has(fields[k]) ? fields[k] / (basis * (MASS[unit] || VOLUME[unit])) * 100 : 0
+    if (per100('kcal') > 950) problems.push('100g(mL)당 열량이 950kcal를 넘어요. 기준량을 확인해 주세요.')
+    if (per100('carb') + per100('protein') + per100('fat') > 101) problems.push('탄수화물·단백질·지방 합이 기준량보다 커요.')
+  }
+  const units = {}
+  for (const [u, v] of Object.entries(form.units || {})) {
+    const name = String(u).trim().slice(0, 10), n = Number(v)
+    if (!name) continue
+    if (!(n > 0 && n <= 100000)) { problems.push(`${name} 단위의 양을 확인해 주세요.`); continue }
+    if (name === unit || MASS[unitOf(name)] || VOLUME[unitOf(name)]) continue
+    units[name] = n
+  }
+  fields.units = Object.keys(units).length ? units : null
+  const g = form.gPerMl === '' || form.gPerMl == null ? null : Number(form.gPerMl)
+  if (g !== null && !(g > 0.2 && g < 3)) problems.push('1mL당 g은 0.2~3 사이로 입력해 주세요.')
+  fields.gPerMl = g
+  return { fields, problems: [...new Set(problems)] }
+}
+
+/** 이름·브랜드로 찾기. 띄어쓰기·대소문자 무시, 즐겨찾기 먼저 */
+export function searchFoods(list, q = '') {
+  const norm = s => String(s || '').toLowerCase().replace(/\s+/g, '')
+  const w = norm(q)
+  return list.filter(f => !w || norm(f.name).includes(w) || norm(f.brand).includes(w))
+    .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'ko'))
+}
+
+const LEGACY_UNIT = { g: 'g', mL: 'ml', ml: 'ml', 개: '개', 인분: '인분' }
+
+/**
+ * 예전 내 음식(meta.foods: { name, unit, per, kcal, protein, carb, fat, sodium }) → 식품 문서 필드 목록.
+ * 같은 목록이면 늘 같은 결과입니다(두 기기가 각각 옮겨도 같은 문서). 원본은 지우지 않습니다.
+ */
+export function foodsFromLegacy(list = []) {
+  return list.map((f, n) => {
+    const fields = { name: String(f.name || '이름 없음').slice(0, 40), basis: Number(f.per) > 0 ? Number(f.per) : 1, basisUnit: LEGACY_UNIT[f.unit] || '개', source: 'legacy', legacyIndex: n }
+    for (const k of BASIC) if (f[k] !== '' && f[k] != null && Number.isFinite(Number(f[k]))) fields[k] = Number(f[k])
+    return { n, fields }
+  })
+}

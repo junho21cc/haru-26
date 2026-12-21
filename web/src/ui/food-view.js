@@ -1,9 +1,11 @@
-// 식단 기록 화면: 끼니 상태, 내 음식, 섭취량 합산, 복사, 수분, 기록 마침.
+// 식단 기록 화면: 끼니 상태, 먹은 음식(내 식품 검색·즐겨찾기·최근·저장된 식사·빠른 입력·직접 입력), 섭취량 합산, 복사, 수분, 기록 마침.
 import { S, dates } from '../state.js'
 import { intake, mealState, MEALS } from '../domain/log.js'
 import { currentTarget } from '../domain/profile.js'
 import { num } from '../domain/records.js'
 import { icon, esc, check, field, link } from './html.js'
+import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor } from '../domain/food.js'
+import { myFoods, savedMeals } from '../actions/food.js'
 
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 const STATES = { plan: '계획대로', changed: '바꿔 먹음', skip: '안 먹음' }
@@ -39,16 +41,73 @@ export function food() {
     return `<div class=card><div class=row><span class=tag>${label} · ${time.slice(4)}</span><small>계획 원가 ${meal[2 + k * 2]}원</small></div><b>${esc(meal[1 + k * 2])}</b><p class=sub>${k ? '곰곰 즉석백미밥 210g 1개 · 채소와 김치' : '우유 약 286mL · 견과 20g · 과일 약 143g(구매량 기준)'}</p>${future ? '' : `<div class="grid three">${Object.entries(STATES).map(([v, t]) => `<button class="soft small ${s === v ? 'on' : ''}" aria-pressed="${s === v}" data-action="meal" data-k="${k}" data-v="${v}">${t}</button>`).join('')}</div>`}</div>`
   }).join('')
   const list = foods().map((f, n) => `<div class="line row"><div class=grow><b>${esc(f.name)}</b> <small>${esc(f.amount)}${esc(f.unit)}</small><br><small>${f.kcal === '' ? '열량 모름' : n0(num(f.kcal)) + 'kcal'} · 단백질 ${f.protein === '' ? '모름' : esc(f.protein) + 'g'}${f.sodium !== '' && f.sodium != null ? ' · 나트륨 ' + esc(f.sodium) + 'mg' : ''}</small></div><button class="soft small" aria-label="${esc(f.name)} 빼기" data-action="food-remove" data-n="${n}">빼기</button></div>`).join('')
-  const mine = S.meta.foods || []
-  const add = `<h2>먹은 음식 더하기</h2><div class=card>${list || '<p class=sub>계획 밖에서 먹은 음식을 더하세요.</p>'}
-${recent().length ? `<p><b>최근 음식</b></p><div class="row wrap">${recent().map((f, n) => `<button class="soft small" data-action="food-recent" data-n="${n}">${esc(f.name)} ${esc(f.amount)}${esc(f.unit)}</button>`).join('')}</div>` : ''}
-${mine.length ? `<div class=grid><label class=field>내 음식<select id=myfood>${mine.map((f, n) => `<option value="${n}">${esc(f.name)} (${esc(f.per)}${esc(f.unit)}당 ${esc(f.kcal)}kcal)</option>`).join('')}</select></label><label class=field>먹은 양<input id=myamount type=number min=0 step=any inputmode=decimal></label></div><button class="soft wide" data-action="food-mine">내 음식 넣기</button>` : ''}
-<details><summary>직접 입력</summary><div class=grid><label class=field>이름<input id=fname></label><label class=field>먹은 양<input id=famount type=number min=0 step=any inputmode=decimal></label><label class=field>단위<select id=funit>${UNITS.map(u => `<option>${u}</option>`).join('')}</select></label><label class=field>열량(kcal)<input id=fkcal type=number min=0 step=any inputmode=decimal></label><label class=field>단백질(g)<input id=fprotein type=number min=0 step=any inputmode=decimal></label><label class=field>탄수화물(g)<input id=fcarb type=number min=0 step=any inputmode=decimal></label><label class=field>지방(g)<input id=ffat type=number min=0 step=any inputmode=decimal></label><label class=field>나트륨(mg)<input id=fsodium type=number min=0 step=any inputmode=decimal></label></div><small>모르는 값은 비워 두세요. 0으로 계산하지 않아요. 영양성분표의 열량을 우선해서 적으세요.</small><label class=ask><input type=checkbox id=fsave>내 음식으로 저장(먹은 양을 기준량으로)</label><button class="primary wide" data-action="food-add">넣기</button></details>
-${mine.length ? `<details><summary>내 음식 ${mine.length}개</summary>${mine.map((f, n) => `<div class="line row"><span>${esc(f.name)} · ${esc(f.per)}${esc(f.unit)}당 ${esc(f.kcal)}kcal</span><button class="soft small" data-action="myfood-remove" data-n="${n}">삭제</button></div>`).join('')}</details>` : ''}</div>`
+  const add = addSection(list)
   const water = `<h2>물·음료</h2><div class="card row"><div><strong id=water>${n0(num(S.d.water))}</strong> mL${S.meta.targets?.length && S.meta.targets.at(-1).water ? ` / ${n0(S.meta.targets.at(-1).water)}` : ''}</div><span class=row><button class="soft small" data-action="water" data-ml="200">+200</button><button class="soft small" data-action="water" data-ml="500">+500</button><button class="soft small" data-action="water" data-ml="0">0</button></span></div>`
   const logs = future ? '<p class=muted>예정된 날이에요. 계획 식단만 볼 수 있고, 그날이 되면 기록할 수 있어요.</p>' : `<div class=card><h3>프로틴</h3>${check('s1', '첫 번째 스쿱') + check('s2', '두 번째 스쿱')}<small>계획 식단의 열량·단백질 추정치에 2스쿱이 들어 있어요.</small></div>${add}${water}
 <div class=grid><button class=soft data-action="copy-meals" data-back="1">전날 식단 복사</button><button class=soft data-action="copy-meals" data-back="7">지난주 같은 요일 복사</button></div>
 <div class=card>${check('foodDone', '<b>이날 식단 기록 마침</b>')}<small>마친 날만 평균 섭취 통계에 들어가요.</small></div>`
   return `<h1>하루 식단</h1>${future ? '' : `<div class=card id=intake>${intakeCard()}</div>`}${meals}${logs}
 <p class=muted>${esc(r[11])}</p><button class="soft wide" data-go="3">이번 주 장보기 ${icon(5)}</button>${dates[0] === '2027-01-01' && i < 182 ? link(27100102, 'A' + (4 + i % 7), '식단 원본') : ''}`
+}
+
+const num1 = x => (Math.round(x * 10) / 10).toLocaleString('ko-KR')
+const val = v => (v === '' || v == null ? '' : esc(v))
+const per = f => `${num1(f.basis)}${f.basisUnit === 'ml' ? 'mL' : esc(f.basisUnit)}당 ${typeof f.kcal === 'number' ? num1(f.kcal) + 'kcal' : '열량 모름'}`
+
+/** 내 식품 검색 결과. 검색어를 칠 때마다 이 부분만 다시 그립니다. */
+export function foodResults() {
+  const all = myFoods(), hits = searchFoods(all, S.foodQuery || '')
+  if (!all.length) return '<p class=sub>아직 내 식품이 없어요. 아래 "새 식품"이나 직접 입력에서 저장하세요.</p>'
+  if (!hits.length) return '<p class=sub>찾는 식품이 없어요.</p>'
+  const shown = hits.slice(0, 10)
+  return shown.map(f => `<div class="line row food-hit"><button class="soft small star" aria-pressed="${!!f.fav}" aria-label="${esc(f.name)} 즐겨찾기" data-action="food-fav" data-key="${esc(f.key)}">${f.fav ? '★' : '☆'}</button><div class=grow><b>${esc(f.name)}</b>${f.brand ? ` <small>${esc(f.brand)}</small>` : ''}<br><small>${per(f)}</small></div>
+<input type=number min=0 step=any inputmode=decimal aria-label="${esc(f.name)} 먹은 양" value="${esc(f.basis)}" class=amt><select aria-label="${esc(f.name)} 단위" class=unit>${unitsFor(f).map(u => `<option>${esc(u)}</option>`).join('')}</select><button class="soft small" data-action="food-put" data-key="${esc(f.key)}">넣기</button></div>`).join('') +
+    (hits.length > shown.length ? `<p class=sub>${hits.length - shown.length}개 더 있어요. 이름을 더 입력해 찾으세요.</p>` : '')
+}
+
+/** 기록한 음식의 상세 영양 합계. 미입력은 더하지 않고 개수를 보여 줍니다. */
+function detailTotals(list) {
+  if (!list.length) return ''
+  const t = totals(list)
+  const rows = NUTRIENTS.map(n => `<tr><td>${n.label}</td><td>${num1(t[n.key].sum)}${n.unit}</td><td>${t[n.key].missing ? `<small>${t[n.key].missing}개 모름</small>` : ''}</td></tr>`).join('')
+  return `<details><summary>영양 합계 자세히</summary><table class=nutri>${rows}</table><small>모르는 값은 0으로 더하지 않았어요. 계획대로 먹은 끼니의 추정치는 여기 들어 있지 않아요.</small></details>`
+}
+
+function foodEditor() {
+  const key = S.foodEdit, f = key && key !== 'new' ? (S.items[key] || {}) : {}
+  const units = Object.entries(f.units || {})
+  while (units.length < 2) units.push(['', ''])
+  const inp = (id, title, v, extra = 'type=number min=0 step=any inputmode=decimal') => `<label class=field>${title}<input id="fe-${id}" ${extra} value="${val(v)}"></label>`
+  const nut = n => inp(n.key, `${n.label}(${n.unit})`, f[n.key])
+  return `<div class="card editor"><h3>${key === 'new' ? '새 식품' : '식품 고치기'}</h3><div class=grid>
+${inp('name', '이름', f.name, 'maxlength=40')}${inp('brand', '브랜드 · 선택', f.brand, 'maxlength=40')}
+${inp('basis', '영양 기준량', f.basis ?? 100)}<label class=field>기준 단위<select id=fe-basisUnit>${BASIS_UNITS.map(u => `<option value="${u}" ${(f.basisUnit || 'g') === u ? 'selected' : ''}>${u === 'ml' ? 'mL' : u}</option>`).join('')}</select></label>
+${NUTRIENTS.filter(n => n.basic).map(nut).join('')}</div>
+<details><summary>상세 영양</summary><div class=grid>${NUTRIENTS.filter(n => !n.basic).map(nut).join('')}</div></details>
+<details ${f.units || f.gPerMl ? 'open' : ''}><summary>단위 환산</summary><p class=sub>예: 기준이 g인 즉석밥은 "개 = 210". 정보가 없으면 g과 mL를 같다고 보지 않아요.</p><div class=grid>
+${units.map(([u, v], n) => `<label class=field>단위 이름<input id="fe-u${n}" maxlength=10 value="${esc(u)}" placeholder="개"></label><label class=field>기준 단위로 몇<input id="fe-v${n}" type=number min=0 step=any inputmode=decimal value="${val(v)}"></label>`).join('')}
+${inp('gPerMl', '1mL = 몇 g · 선택', f.gPerMl)}</div></details>
+<small>모르는 값은 비워 두세요. 0은 실제 0으로 저장해요.</small>
+<div class=grid><button class=primary data-action="food-save">저장</button><button class=soft data-action="food-edit-cancel">닫기</button></div></div>`
+}
+
+function addSection(list) {
+  const rec = recent(), meals = savedMeals(), all = myFoods()
+  return `<h2>먹은 음식 더하기</h2><div class=card>${list || '<p class=sub>계획 밖에서 먹은 음식을 더하세요.</p>'}${detailTotals(foods())}
+${rec.length ? `<p><b>최근 음식</b></p><div class="row wrap">${rec.map((f, n) => `<button class="soft small" data-action="food-recent" data-n="${n}">${esc(f.name)} ${esc(f.amount)}${esc(f.unit)}</button>`).join('')}</div>` : ''}
+${meals.length ? `<p><b>저장된 식사</b></p><div class="row wrap">${meals.map(m => `<button class="soft small" data-action="meal-put" data-key="${esc(m.key)}">${esc(m.name)} · ${m.items?.length || 0}개</button>`).join('')}</div>` : ''}
+<p><b>내 식품</b></p><label class=field>찾기<input id=food-q type=search maxlength=40 placeholder="이름이나 브랜드" value="${esc(S.foodQuery || '')}"></label>
+<div id=food-results>${foodResults()}</div>
+<div class="row wrap"><button class="soft small" data-action="food-edit" data-key="new">새 식품</button>${all.length ? '<button class="soft small" data-action="food-manage">식품 관리</button>' : ''}</div>
+${S.foodEdit ? foodEditor() : ''}${S.foodManage ? manage(all) : ''}
+<details><summary>열량만 빠르게</summary><div class=grid><label class=field>이름 · 선택<input id=qname maxlength=40></label><label class=field>열량(kcal)<input id=qkcal type=number min=0 step=any inputmode=decimal></label></div><small>탄단지·나트륨은 미입력으로 남아요.</small><button class="soft wide" data-action="food-quick">넣기</button></details>
+<details><summary>직접 입력</summary><div class=grid><label class=field>이름<input id=fname></label><label class=field>먹은 양<input id=famount type=number min=0 step=any inputmode=decimal></label><label class=field>단위<select id=funit>${UNITS.map(u => `<option>${u}</option>`).join('')}</select></label><label class=field>열량(kcal)<input id=fkcal type=number min=0 step=any inputmode=decimal></label><label class=field>단백질(g)<input id=fprotein type=number min=0 step=any inputmode=decimal></label><label class=field>탄수화물(g)<input id=fcarb type=number min=0 step=any inputmode=decimal></label><label class=field>지방(g)<input id=ffat type=number min=0 step=any inputmode=decimal></label><label class=field>나트륨(mg)<input id=fsodium type=number min=0 step=any inputmode=decimal></label></div><small>모르는 값은 비워 두세요. 0으로 계산하지 않아요. 영양성분표의 열량을 우선해서 적으세요.</small><label class=ask><input type=checkbox id=fsave>내 식품으로 저장(먹은 양을 기준량으로)</label><button class="primary wide" data-action="food-add">넣기</button></details>
+${list ? `<details><summary>지금 음식을 저장된 식사로</summary><div class=grid><label class=field>식사 이름<input id=mealname maxlength=30 placeholder="예: 평일 아침"></label></div><button class="soft wide" data-action="meal-save">저장</button></details>` : ''}</div>`
+}
+
+function manage(all) {
+  const meals = savedMeals()
+  return `<div class="card editor"><h3>식품 관리</h3>${all.map(f => `<div class="line row"><div class=grow>${f.fav ? '★ ' : ''}<b>${esc(f.name)}</b><br><small>${per(f)}${f.source === 'legacy' ? ' · 예전 내 음식' : ''}</small></div><button class="soft small" data-action="food-edit" data-key="${esc(f.key)}">고치기</button><button class="soft small" data-action="food-remove-item" data-key="${esc(f.key)}">숨기기</button></div>`).join('')}
+${meals.length ? `<p><b>저장된 식사</b></p>${meals.map(m => `<div class="line row"><span class=grow>${esc(m.name)} · ${m.items?.length || 0}개</span><button class="soft small" data-action="meal-remove" data-key="${esc(m.key)}">지우기</button></div>`).join('')}` : ''}
+<small>숨긴 식품도 지난 기록의 값은 그대로예요.</small><button class="soft wide" data-action="food-manage">닫기</button></div>`
 }
