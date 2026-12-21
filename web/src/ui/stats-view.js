@@ -2,13 +2,18 @@
 import { S, dates, ctx, P } from '../state.js'
 import { period, workout, exercises, diet, body, goalProgress, segments } from '../domain/stats.js'
 import { daysBetween } from '../domain/dates.js'
-import { dietFor } from '../domain/meals.js'
+import { dietFor, slots } from '../domain/meals.js'
+import { nutrition, foodSpending, prices, stockEconomy, intakeCosts } from '../domain/insights.js'
+import { NUTRIENTS } from '../domain/food.js'
+import { currentTarget } from '../domain/profile.js'
+import { txns, cats } from '../actions/ledger.js'
 import { esc } from './html.js'
 
 const pct = x => (x === null ? '—' : Math.round(x * 100) + '%')
 const n1 = x => (Math.round(x * 10) / 10).toLocaleString('ko-KR')
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 const md = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일`
+const won = x => Math.round(x).toLocaleString('ko-KR') + '원'
 const how = text => `<details class=how><summary>계산 방식</summary><p class=sub>${text}</p></details>`
 
 const KINDS = { week: '이번 주', month: '이번 달', all: '전체', custom: '직접 고르기' }
@@ -40,6 +45,8 @@ ${ex.length ? `<div class=card><b>종목별 기록</b><div class=scroll><table><
 <div class=row><b>식단 실천율</b><b>${pct(f.adherence)}</b></div><p class=sub>계획대로 먹은 끼니 ${f.mealsDone} / ${f.meals} · 미기록 끼니 ${f.mealsNone}</p>
 ${how('평균 섭취 = 기록을 마친 날의 섭취 합 ÷ 그 일수. 일부만 기록한 날은 빼요. 계획대로 먹은 끼니는 계획 식단 하루 추정치의 1/3로 넣는 추정이에요. 식단 실천율 = 계획대로 먹은 끼니 ÷ 지난 끼니이고, 미기록 끼니도 분모에 넣어요.')}</div>`
 
+  const money = moneyStats(range, list(range))
+
   const goal = goalProgress(c, +S.meta.goal?.targetKg)
   const goalCard = goal ? `<div class=card><b>목표 체중 진행률</b><p>${goal.ratio === null ? (goal.keep ? '유지 범위 안이에요' : '유지 범위 밖이에요') : pct(Math.max(0, goal.ratio))} <small>시작 ${n1(goal.start)} → 현재 ${n1(goal.now)} → 목표 ${n1(goal.target)}kg</small></p>${how('(시작 − 현재) ÷ (시작 − 목표). 시작은 첫 체중 기록, 현재는 최근 7일 평균(3회 이상일 때) 또는 최근 값이에요. 시작과 목표가 같으면 ±1kg 안인지 보여 줘요.')}</div>` : ''
   const bodies = BODY.map(([k, name, unit]) => {
@@ -48,7 +55,36 @@ ${how('평균 섭취 = 기록을 마친 날의 섭취 합 ÷ 그 일수. 일부�
     return `<div class=card><div class=row><b>${name}</b><small>기록 ${b.points.length}일</small></div><p>${md(b.first[0])} ${n1(b.first[1])}${unit}${b.points.length > 1 ? ` → ${md(b.last[0])} ${n1(b.last[1])}${unit} <b>(${b.change > 0 ? '+' : ''}${n1(b.change)})</b>` : ''}</p>${k === 'kg' ? `<p class=sub>${b.trend === null ? `최근 7일 측정 ${b.recentCount}회 · 3회 이상이면 추세를 보여 줘요` : `최근 7일 평균 ${n1(b.trend)}kg`}</p>` : ''}${chart(b.points, range)}<details><summary>표로 보기</summary>${b.points.map(([d, v]) => `<p class=sub>${md(d)} · ${n1(v)}${unit}</p>`).join('')}</details>${k === 'fatKg' ? how('체지방량 = 체중 × 체지방률 ÷ 100. 같은 날 두 값이 모두 있을 때만 계산해요.') : ''}</div>`
   }).join('')
 
-  return `<h1>나의 변화</h1>${picker}<p class=sub>${md(range[0])} ~ ${md(range[1])} · ${span}일</p>${work}${food}<h2>몸</h2>${goalCard}${bodies}<p class=sub>그래프는 측정 간격이 7일을 넘으면 선을 끊어 기록이 없는 구간을 보여 줘요.</p>${tail}`
+  return `<h1>나의 변화</h1>${picker}<p class=sub>${md(range[0])} ~ ${md(range[1])} · ${span}일</p>${work}${food}${money}<h2>몸</h2>${goalCard}${bodies}<p class=sub>그래프는 측정 간격이 7일을 넘으면 선을 끊어 기록이 없는 구간을 보여 줘요.</p>${tail}`
+}
+
+const list = ([a, b]) => dates.filter(d => d >= a && d <= b && d <= S.today)
+
+/** 영양 자세히 · 식비 · 재고와 경제성 · 섭취 원가 (doc/analytics.md 4~6절) */
+function moneyStats(range, days) {
+  const names = Object.fromEntries(slots(S.items, { all: true }).map(x => [x.id, x.name]))
+  const showGoal = !!currentTarget(S.meta, S.today) // 건강 상태로 목표를 숨기는 경우 목표 대비도 숨김
+  const n = nutrition({ days: S.days, list: days, planOf, targets: showGoal ? S.meta.targets : null, slotName: id => names[id] || '끼니' })
+  const rows = NUTRIENTS.map(x => { const a = n.avg[x.key]; return a.value === null ? '' : `<tr><td>${x.label}</td><td>${n1(a.value)}${x.unit}</td><td><small>${a.days}일</small></td></tr>` }).join('')
+  const nutri = n.finished ? `<div class=card><b>영양 자세히</b>${n.goal.days ? `<p class=sub>목표 대비 평균: 열량 ${pct(n.goal.kcal)} · 단백질 ${pct(n.goal.protein)} (${n.goal.days}일)${n.sodium.days ? ` · 나트륨 한도 넘은 날 ${n.sodium.over}/${n.sodium.days}일` : ''}</p>` : ''}
+${rows ? `<div class=scroll><table class=nutri><thead><tr><th>영양소</th><th>하루 평균</th><th>값이 있는 날</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+${n.slots.length ? `<p class=sub>끼니별 평균: ${n.slots.map(x => `${esc(x.name)} ${n0(x.kcal)}kcal(${x.days}일)`).join(' · ')}</p>` : ''}
+${n.top.length ? `<p class=sub>자주 먹은 음식: ${n.top.map(x => `${esc(x.name)} ${x.count}회`).join(' · ')}</p>` : ''}
+${n.missingItems ? `<p class=sub>열량이나 단백질을 모르는 음식 ${n.missingItems}개</p>` : ''}
+${how('기록을 마친 날만 셉니다. 영양소마다 값을 적은 음식이 있는 날로만 나눠요(모르는 값은 0으로 보지 않음). 열량·단백질에는 계획대로 먹은 끼니의 추정치가 들어가요' + (n.estimated ? `(추정 포함 ${n.estimated}일)` : '') + '. 목표 대비 = 그날 섭취 ÷ 그날의 목표(목표 이력)의 평균. 끼니별 평균은 그 끼니로 넣은 음식이 있는 날의 평균이에요.')}</div>` : ''
+
+  const f = foodSpending(txns(), cats(), range, S.today)
+  const spend = `<h2>식비</h2><div class=card>${f.count ? `<div class=row><b>식비</b><strong>${won(f.food)}</strong></div><p class=sub>하루 평균 ${f.perDay === null ? '—' : won(f.perDay)} (${f.elapsed}일) · 장보기 ${won(f.grocery)} · 외식·배달 ${won(f.out)} · 그 밖 ${won(f.other)}</p>
+<div class=row><b>외식·배달 비중</b><b>${pct(f.outShare)}</b></div>` : '<p class=sub>이 기간에 거래가 없어요. 생활비 탭에서 거래를 적으면 보여요.</p>'}
+${how('가계부의 결제액이에요. 식비 대분류(장보기·외식·배달·간식·보충제 등)만 더하고, 이체와 예정 거래는 빼고 환불은 차감해요. 하루 평균 = 식비 ÷ 기간 중 지난 날 수(지출이 없던 날도 셈). 외식·배달 비중 = 외식·배달 ÷ 식비.')}</div>`
+
+  const ic = intakeCosts(S.days, days), st = stockEconomy(S.items, range, S.today), pr = prices(S.items)
+  const cost = ic.cost || ic.unknown ? `<div class=row><b>재고에서 먹은 원가</b><b>${won(ic.cost)}</b></div><p class=sub>끼니 평균 ${ic.perMeal === null ? '—' : won(ic.perMeal)} (${ic.meals}끼)${ic.unknown ? ` · 원가 모름 ${ic.unknown}개` : ''}${ic.outside ? ` · 재고 밖 섭취 ${ic.outside}개(원가에 없음)` : ''}</p>` : ''
+  const price = pr.length ? `<details><summary>식품별 가격(최근 산 묶음)</summary><div class=scroll><table><thead><tr><th>식품</th><th>100g</th><th>단백질 1g</th><th>100kcal</th></tr></thead><tbody>${pr.map(p => `<tr><td>${esc(p.name)}</td><td>${p.per100g === null ? '—' : won(p.per100g)}</td><td>${p.perProtein === null ? '—' : won(p.perProtein)}</td><td>${p.per100kcal === null ? '—' : won(p.per100kcal)}</td></tr>`).join('')}</tbody></table></div><small>g 환산이 없는 식품은 100g당 값을 빼고, 단백질·열량을 모르면 그 칸을 비워요.</small></details>` : ''
+  const run = st.runOut.length ? `<p class=sub>곧 떨어질 식재료: ${st.runOut.slice(0, 5).map(r => `${esc(r.name)} ${r.days}일 뒤(${md(r.date)})`).join(' · ')}</p>` : ''
+  const stock = cost || st.value || st.lossCount || pr.length ? `<h2>재고와 식단 비용</h2><div class=card>${cost}<div class=row><b>지금 재고 가치</b><b>${won(st.value)}</b></div><div class=row><b>버린·잃어버린 원가</b><b>${won(st.loss)}</b></div><p class=sub>이 기간 ${st.lossCount}건${st.lossUnknown ? ` · 금액 모름 ${st.lossUnknown}건` : ''}</p>${run}${price}
+${how('식단 비용은 재고에서 먹은 묶음의 단가로 계산한 원가예요. 가계부 식비(결제액)와 더하지 않아요. 끼니 = 날짜와 끼니의 한 쌍이고, 끼니를 정하지 않은 음식은 그날 한 끼로 셉니다. 재고 가치 = 남은 수량 × 묶음 단가. 버린 원가 = 버림·분실 기록 × 묶음 단가. 곧 떨어질 날 = 남은 양 ÷ 최근 14일 하루 평균 소비이고, 최근 소비 기록이 3번 이상인 식재료만 보여 줘요. 가격은 식품의 단위 환산으로 g을 구해 계산해요.')}</div>` : ''
+  return nutri + spend + stock
 }
 
 /** 기간 전체를 가로축으로 쓰고, 7일 넘게 빈 구간은 선을 잇지 않습니다. */
