@@ -4,6 +4,7 @@
 // - 개인 응답은 Cache-Control: private, no-store. 로그에는 본문·쿠키·아이디·비밀번호를 남기지 않습니다.
 import { signup, login, checkPassword, changePassword, passwordProblem, createSession, readSession, endSession, setCookie, SESSION_COOKIE, SESSION_DAYS } from './auth.js'
 import { push, changes, MAX_OPS } from './sync.js'
+import { searchPublic, MAP_VERIFIED } from './foods.js'
 
 export const CONSENT_VERSION = '2026-12-17'
 const MAX_BODY = 256 * 1024
@@ -16,7 +17,7 @@ const fail = (status, code, message) => json({ error: { code, message } }, statu
 
 /** 환경 변수 → 설정. 초대 코드가 없거나 짧으면 가입을 막습니다(로그인은 됨). */
 export function configFrom(env) {
-  return { origin: String(env.APP_ORIGIN || '').replace(/\/$/, ''), signupCode: String(env.SIGNUP_CODE || '') }
+  return { origin: String(env.APP_ORIGIN || '').replace(/\/$/, ''), signupCode: String(env.SIGNUP_CODE || ''), mfdsKey: String(env.MFDS_API_KEY || '') }
 }
 
 async function body(req) {
@@ -41,7 +42,15 @@ const SIGNUP_ERRORS = {
   taken: [409, 'USERNAME_TAKEN', '이미 쓰는 아이디예요.'],
 }
 
-export function createApp({ db, config, now = () => Date.now() }) {
+const FOOD_SEARCH_PER_MIN = 20
+const FOOD_ERRORS = {
+  EMPTY: [400, 'VALIDATION_FAILED', '찾을 이름을 입력하세요.'],
+  NOT_CONFIGURED: [503, 'PUBLIC_DB_NOT_CONFIGURED', '공공 DB 연결 설정이 아직 없어요. 내 식품에서 찾거나 직접 등록할 수 있어요.'],
+  UPSTREAM: [503, 'PUBLIC_DB_UNAVAILABLE', '공공 DB에 연결할 수 없어요. 직접 등록할 수 있어요.'],
+}
+
+export function createApp({ db, config, now = () => Date.now(), fetchImpl = globalThis.fetch }) {
+  const searches = new Map() // 사용자별 1분 검색 수(메모리). 공공 API 호출 한도 보호
   const me = async (userId, username) => ({ id: userId, username, consents: await consents(db, userId), consentVersion: CONSENT_VERSION })
   const signedIn = async (userId, username) => json(await me(userId, username), 200, { 'Set-Cookie': setCookie(SESSION_COOKIE, await createSession(db, userId, now()), SESSION_DAYS * 86400) })
 
@@ -108,6 +117,14 @@ export function createApp({ db, config, now = () => Date.now() }) {
         const cursor = Number(url.searchParams.get('cursor') || 0)
         if (!Number.isSafeInteger(cursor) || cursor < 0) return fail(400, 'VALIDATION_FAILED', 'cursor를 확인해 주세요.')
         return json(await changes(db, userId, cursor))
+      }
+      if (path === '/foods/search' && method === 'GET') {
+        const t = now(), mine = (searches.get(userId) || []).filter(x => t - x < 60_000)
+        if (mine.length >= FOOD_SEARCH_PER_MIN) return fail(429, 'TOO_MANY', '검색이 너무 많아요. 잠시 뒤 다시 해 주세요.')
+        searches.set(userId, [...mine, t])
+        const r = await searchPublic({ db, userId, q: url.searchParams.get('q'), key: config.mfdsKey, fetchImpl, now: t })
+        if (r.error) return fail(...FOOD_ERRORS[r.error])
+        return json({ items: r.items, cached: r.cached, stale: r.stale, verified: MAP_VERIFIED, source: '식품의약품안전처 식품영양성분DB' })
       }
       if (path === '/export' && method === 'GET') {
         const records = await db.tx(userId, q => q('SELECT kind, key, fields, revision, updated_at FROM records WHERE user_id = $1 AND revision > 0 ORDER BY kind, key', [userId]))

@@ -27,7 +27,7 @@ import { rangeOf } from './domain/budget.js'
 import { P } from './data/plan-2027.js'
 import * as MV from './ui/money-view.js'
 import { allocateDraft, draftOf, emptyDraft, lineGap, txnFromDraft } from './domain/ledger.js'
-import { NUTRIENTS } from './domain/food.js'
+import { NUTRIENTS, publicDraft } from './domain/food.js'
 
 const $ = s => document.querySelector(s)
 let store, toastTimer
@@ -170,7 +170,7 @@ document.addEventListener('input', e => {
   if (el.dataset.tx) { S.txnDraft[el.dataset.tx] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
   if (el.dataset.line !== undefined) { S.txnDraft.lines[+el.dataset.line][el.dataset.lk] = el.value; if ($('#tx-gap')) $('#tx-gap').innerHTML = MV.gapText(); return }
   if (el.dataset.acc || el.dataset.cat) return
-  if (el.id === 'food-q') { S.foodQuery = el.value; $('#food-results').innerHTML = FV.foodResults(); return }
+  if (el.id === 'food-q') { S.foodQuery = el.value; $('#food-results').innerHTML = FV.foodResults(); $('#public-foods').innerHTML = FV.publicResults(); return }
   if (!k) return
   if (invalid(el, k)) { el.value = ''; toast('입력 범위를 확인해 주세요') }
   const v = el.type == 'checkbox' ? el.checked : el.value
@@ -240,8 +240,10 @@ document.addEventListener('click', e => {
     'food-recent': () => pushFood(structuredClone(FV.recent()[+el.dataset.n])),
     'food-put': () => { const row = el.closest('.food-hit'); FA.putFood(el.dataset.key, row.querySelector('.amt').value, row.querySelector('.unit').value) },
     'food-fav': () => { FA.toggleFav(el.dataset.key); $('#food-results').innerHTML = FV.foodResults() },
-    'food-edit': () => { S.foodEdit = el.dataset.key; S.foodManage = false; renderKeep() },
-    'food-edit-cancel': () => { S.foodEdit = null; renderKeep() },
+    'food-edit': () => { S.foodEdit = el.dataset.key; S.foodDraft = null; S.foodManage = false; renderKeep() },
+    'food-edit-cancel': () => { S.foodEdit = null; S.foodDraft = null; renderKeep() },
+    'food-public': searchPublicFoods,
+    'food-public-pick': () => { const x = S.publicFoods?.items?.[+el.dataset.n]; if (!x) return; S.foodDraft = publicDraft(x); S.foodEdit = 'new'; S.foodManage = false; renderKeep(); $('#fe-name')?.scrollIntoView({ block: 'center' }) },
     'food-save': saveFoodForm,
     'food-manage': () => { S.foodManage = !S.foodManage; S.foodEdit = null; renderKeep() },
     'food-remove-item': () => { const f = S.items[el.dataset.key]; if (f && confirm(`'${f.name}'을(를) 숨길까요? 지난 기록은 그대로예요.`)) { FA.removeFood(el.dataset.key); renderKeep() } },
@@ -389,6 +391,25 @@ function addFood() {
   pushFood(f)
 }
 
+/** 공공 식품 DB 검색(서버가 대신 호출). 검색어만 보냅니다. */
+async function searchPublicFoods() {
+  const q = (S.foodQuery || '').trim()
+  if (!q) return
+  S.publicFoods = { q, status: 'loading', items: [] }
+  const box = () => $('#public-foods') && ($('#public-foods').innerHTML = FV.publicResults())
+  box()
+  try {
+    const res = await api('/api/v1/foods/search?q=' + encodeURIComponent(q))
+    const body = await res.json().catch(() => ({}))
+    if (S.publicFoods?.q !== q) return
+    S.publicFoods = res.ok ? { q, status: 'ok', items: body.items || [], verified: !!body.verified, stale: !!body.stale }
+      : { q, status: 'error', items: [], message: res.status === 401 ? '로그인하면 공공 DB에서 찾을 수 있어요.' : body.error?.message || '공공 DB에 연결할 수 없어요. 직접 등록할 수 있어요.' }
+  } catch {
+    S.publicFoods = { q, status: 'error', items: [], message: '서버에 연결할 수 없어요. 내 식품에서 찾거나 직접 등록할 수 있어요.' }
+  }
+  box()
+}
+
 /** 반복 결제 예정 하나를 확인하거나 건너뜁니다. */
 function settleRecurring(el, status) {
   const p = MV.pendingFor(el.dataset.date).find(x => x.id === el.dataset.id)
@@ -406,9 +427,11 @@ function saveFoodForm() {
   const form = { name: v('name'), brand: v('brand'), basis: v('basis'), basisUnit: v('basisUnit'), gPerMl: v('gPerMl'), units: {} }
   for (const n of NUTRIENTS) form[n.key] = v(n.key).trim()
   for (const i of [0, 1]) if (v('u' + i).trim()) form.units[v('u' + i).trim()] = v('v' + i)
-  const key = FA.saveFood(S.foodEdit === 'new' ? null : S.foodEdit, form)
+  const d = S.foodEdit === 'new' && S.foodDraft?.source === 'mfds' ? S.foodDraft : null
+  const key = FA.saveFood(S.foodEdit === 'new' ? null : S.foodEdit, form, d && { source: 'mfds', sourceCode: d.sourceCode, ...(d.sourceDate ? { sourceDate: d.sourceDate } : {}) })
   if (!key) return
   S.foodEdit = null
+  S.foodDraft = null
   renderKeep()
   toast('식품을 저장했어요.')
 }

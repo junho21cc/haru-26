@@ -5,7 +5,7 @@ import { currentTarget } from '../domain/profile.js'
 import { num } from '../domain/records.js'
 import { icon, esc, check, field, link } from './html.js'
 import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor } from '../domain/food.js'
-import { myFoods, savedMeals } from '../actions/food.js'
+import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
 
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 const STATES = { plan: '계획대로', changed: '바꿔 먹음', skip: '안 먹음' }
@@ -65,6 +65,22 @@ export function foodResults() {
     (hits.length > shown.length ? `<p class=sub>${hits.length - shown.length}개 더 있어요. 이름을 더 입력해 찾으세요.</p>` : '')
 }
 
+/** 공공 식품영양성분 DB 검색 결과. 검색어를 입력하고 버튼을 눌렀을 때만 서버에 보냅니다(검색어만 전송). */
+export function publicResults() {
+  const q = (S.foodQuery || '').trim(), p = S.publicFoods
+  const button = q ? `<button class="soft small" data-action="food-public">공공 DB에서 "${esc(q.slice(0, 20))}" 찾기</button>` : ''
+  if (!p || p.q !== q) return button ? `<div class="row wrap">${button}<small>식약처 식품영양성분DB. 검색어만 보내요.</small></div>` : ''
+  if (p.status === 'loading') return '<p class=sub>공공 DB에서 찾는 중…</p>'
+  if (p.status === 'error') return `<p class=sub>${esc(p.message)}</p>`
+  if (!p.items.length) return '<p class=sub>공공 DB에 찾는 식품이 없어요. 직접 등록할 수 있어요.</p>'
+  const rows = p.items.map((x, n) => {
+    const mine = foodByCode(x.code)
+    const kcal = typeof x.values.kcal === 'number' ? num1(x.values.kcal) + 'kcal' : '열량 모름'
+    return `<div class="line row"><div class=grow><b>${esc(x.name)}</b>${x.maker ? ` <small>${esc(x.maker)}</small>` : ''}<br><small>${num1(x.basis)}${x.basisUnit === 'ml' ? 'mL' : 'g'}당 ${kcal}${x.group ? ' · ' + esc(x.group) : ''}</small></div>${mine ? `<button class="soft small" data-action="food-edit" data-key="${esc(mine.key)}">내 식품에 있음</button>` : `<button class="soft small" data-action="food-public-pick" data-n="${n}">내 식품으로</button>`}</div>`
+  }).join('')
+  return `<p><b>공공 DB</b> <small>식품의약품안전처 식품영양성분DB${p.stale ? ' · 연결이 안 돼 예전에 받아 둔 결과예요' : ''}</small></p>${p.verified ? '' : '<p class=sub>값 대응을 아직 확인하지 못했어요. 고른 뒤 편집 칸에서 값을 확인하고 저장하세요.</p>'}${rows}`
+}
+
 /** 기록한 음식의 상세 영양 합계. 미입력은 더하지 않고 개수를 보여 줍니다. */
 function detailTotals(list) {
   if (!list.length) return ''
@@ -74,12 +90,13 @@ function detailTotals(list) {
 }
 
 function foodEditor() {
-  const key = S.foodEdit, f = key && key !== 'new' ? (S.items[key] || {}) : {}
+  const key = S.foodEdit, f = key && key !== 'new' ? (S.items[key] || {}) : (S.foodDraft || {})
   const units = Object.entries(f.units || {})
   while (units.length < 2) units.push(['', ''])
   const inp = (id, title, v, extra = 'type=number min=0 step=any inputmode=decimal') => `<label class=field>${title}<input id="fe-${id}" ${extra} value="${val(v)}"></label>`
   const nut = n => inp(n.key, `${n.label}(${n.unit})`, f[n.key])
-  return `<div class="card editor"><h3>${key === 'new' ? '새 식품' : '식품 고치기'}</h3><div class=grid>
+  const fromPublic = key === 'new' && S.foodDraft?.source === 'mfds'
+  return `<div class="card editor"><h3>${key === 'new' ? (fromPublic ? '공공 DB 식품 저장' : '새 식품') : '식품 고치기'}</h3>${fromPublic ? `<p class=sub>식약처 식품영양성분DB에서 가져온 값이에요. ${S.publicFoods?.verified ? '' : '<b>공공 DB 칸 대응을 아직 실제 응답으로 확인하지 못했어요. 포장지나 원자료와 값을 맞춰 본 뒤 저장하세요.</b> '}저장하면 내 식품이 되고, 공공 데이터가 바뀌어도 그대로예요.</p>` : ''}<div class=grid>
 ${inp('name', '이름', f.name, 'maxlength=40')}${inp('brand', '브랜드 · 선택', f.brand, 'maxlength=40')}
 ${inp('basis', '영양 기준량', f.basis ?? 100)}<label class=field>기준 단위<select id=fe-basisUnit>${BASIS_UNITS.map(u => `<option value="${u}" ${(f.basisUnit || 'g') === u ? 'selected' : ''}>${u === 'ml' ? 'mL' : u}</option>`).join('')}</select></label>
 ${NUTRIENTS.filter(n => n.basic).map(nut).join('')}</div>
@@ -97,7 +114,7 @@ function addSection(list) {
 ${rec.length ? `<p><b>최근 음식</b></p><div class="row wrap">${rec.map((f, n) => `<button class="soft small" data-action="food-recent" data-n="${n}">${esc(f.name)} ${esc(f.amount)}${esc(f.unit)}</button>`).join('')}</div>` : ''}
 ${meals.length ? `<p><b>저장된 식사</b></p><div class="row wrap">${meals.map(m => `<button class="soft small" data-action="meal-put" data-key="${esc(m.key)}">${esc(m.name)} · ${m.items?.length || 0}개</button>`).join('')}</div>` : ''}
 <p><b>내 식품</b></p><label class=field>찾기<input id=food-q type=search maxlength=40 placeholder="이름이나 브랜드" value="${esc(S.foodQuery || '')}"></label>
-<div id=food-results>${foodResults()}</div>
+<div id=food-results>${foodResults()}</div><div id=public-foods>${publicResults()}</div>
 <div class="row wrap"><button class="soft small" data-action="food-edit" data-key="new">새 식품</button>${all.length ? '<button class="soft small" data-action="food-manage">식품 관리</button>' : ''}</div>
 ${S.foodEdit ? foodEditor() : ''}${S.foodManage ? manage(all) : ''}
 <details><summary>열량만 빠르게</summary><div class=grid><label class=field>이름 · 선택<input id=qname maxlength=40></label><label class=field>열량(kcal)<input id=qkcal type=number min=0 step=any inputmode=decimal></label></div><small>탄단지·나트륨은 미입력으로 남아요.</small><button class="soft wide" data-action="food-quick">넣기</button></details>

@@ -38,13 +38,17 @@ export function quick(kcal, name) {
 }
 
 /** 식품을 만들거나 고칩니다. 결과: 저장한 키 또는 null */
-export function saveFood(key, form) {
+export function saveFood(key, form, origin = null) {
   const { fields, problems } = foodFromForm(form)
   if (problems.length) { ctx.toast(problems[0]); return null }
   if (key && S.items[key]) return Items.update(key, fields) ? key : null
   const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null))
-  return Items.add('food', { ...clean, source: 'user' })
+  // origin: 공공 DB에서 가져온 식품의 출처 { source: 'mfds', sourceCode, sourceDate }
+  return Items.add('food', { ...clean, source: 'user', ...(origin || {}) })
 }
+
+/** 같은 공공 식품 코드로 이미 저장한 내 식품 */
+export const foodByCode = code => myFoods().find(f => f.source === 'mfds' && f.sourceCode === code)
 
 export const toggleFav = key => S.items[key] && Items.update(key, { fav: S.items[key].fav ? null : true })
 
