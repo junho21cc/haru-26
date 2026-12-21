@@ -20,7 +20,7 @@ GitHub 저장소의 **Settings → Pages → Build and deployment**에서 게시
 | DB | 같은 VM의 PostgreSQL. 사용자 `haru`(DB 소유자), API 역할 `haru_api`. 127.0.0.1에서만 접속 |
 | HTTPS | Caddy `tls internal`(내부 인증 기관). 주소 `https://haru.test` |
 | 비밀 값 | `/etc/haru/haru.env`(root:haru 640): `DATABASE_URL`(자동 생성 비밀번호), `SIGNUP_CODE`, `APP_ORIGIN` |
-| 백업 | `haru-backup.timer`가 매일 03:30 `pg_dump`, `/var/backups/haru`에 14일 보관 |
+| 백업 | `haru-backup.timer`가 매일 03:30 `pg_dump`, `/var/backups/haru/haru-날짜-시각.dump`(예: `haru-2026-12-21-110000.dump`)로 14일 보관. 배포 전 직접 실행해도 앞의 백업을 덮어쓰지 않음 |
 
 1. **VMware Workstation Pro**(개인 무료)를 설치하고 **Ubuntu Server 24.04 LTS 이상** ISO로 VM을 만듭니다. 권장: CPU 2개, 메모리 4GB, 디스크 25GB, 네트워크 NAT. 설치 중 **Install OpenSSH server**를 켭니다.
 2. VM에 로그인해 설치 스크립트를 받아 실행합니다. 초대 코드를 묻고(비우면 자동 생성), 끝나면 VM 주소를 알려 줍니다.
