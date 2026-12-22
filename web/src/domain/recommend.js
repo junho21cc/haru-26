@@ -21,11 +21,21 @@ const PULL = ['pull', ['pull', 0, true], ['core', 0, true]]
 const LEGS = ['squat', 'hinge', ['squat', 0, true], ['accessory', 0, true, 'lower']]
 
 /** 사용자가 고를 수 있는 분할. auto는 경험·요일로 정합니다(doc/recommendation.md 루틴 선택). */
-export const SPLITS = { auto: '알아서', full: '전신', upperLower: '상·하체 분할', ppl: '밀기·당기기·하체(PPL)' }
+export const SPLITS = { auto: '알아서', full: '전신', upperLower: '상·하체 분할', ppl: '밀기·당기기·하체(PPL)', body: '부위별 4분할' }
+
+// 부위별 4분할: [근육, 없어도 됨]. 종목의 주로 쓰는 근육(exercises.js primary)으로 고릅니다.
+const BODY = [
+  ['가슴·삼두', [['chest'], ['chest', true], ['triceps'], ['core', true]]],
+  ['등·이두', [['back'], ['back', true], ['biceps'], ['core', true]]],
+  ['하체', [['quads'], ['hamstrings'], ['glutes', true], ['calves', true]]],
+  ['어깨·몸통', [['shoulders'], ['shoulders', true], ['core']]],
+]
+// 근육을 채우지 못했을 때 부족 설명(explain)에 쓸 동작 패턴
+const MUSCLE_PATTERN = { chest: 'push', shoulders: 'push', back: 'pull', biceps: 'accessory', triceps: 'accessory', calves: 'accessory', quads: 'squat', hamstrings: 'hinge', glutes: 'hinge', core: 'core' }
 
 /**
  * input = { age, health, goal, level(1|2), weekdays: [0..6], minutes, place, excluded: [], injuries: [],
- *           preferred: [종목 이름], split?: 'auto' | 'full' | 'upperLower' | 'ppl', cardioMin, weeks, start, name?,
+ *           preferred: [종목 이름], split?: 'auto' | 'full' | 'upperLower' | 'ppl' | 'body', cardioMin, weeks, start, name?,
  *           mode: 'bodyweight' | 'equipment' | 'mixed', available: [기구 id], wanted: [기구 id], env?: { id, name } }
  *   available이 없으면 예전 입력(gear: 가진 기구)과 장소로 만듭니다.
  * 결과 { status: 'ok', draft, reasons, warnings, shortages } | { status: 'blocked', reason, shortages? } | { status: 'incomplete', missing }
@@ -79,7 +89,12 @@ export function recommend(input) {
   if (want === 'full' && n >= 2) { strength = Math.min(n, 3); split = 'full'; reasons.push('고른 대로 전신 루틴으로 짰어요.') }
   else if (want === 'upperLower' && level >= 2 && n >= 4) { strength = 4; split = 'upperLower'; reasons.push('고른 대로 상·하체 분할로 짰어요.') }
   else if (want === 'ppl' && level >= 2 && n >= 3) { strength = n >= 6 ? 6 : 3; split = 'ppl'; reasons.push(`고른 대로 밀기·당기기·하체(PPL)로 짰어요${n >= 6 ? '(주 6일, 두 바퀴)' : ''}.`) }
-  else if (want !== 'auto') warnings.push(`${{ full: '전신은', upperLower: '상·하체 분할은', ppl: '밀기·당기기·하체(PPL)는' }[want] || '고른 분할은'} ${want === 'full' ? '주 2일 이상' : want === 'ppl' ? '6개월 이상 운동했고 주 3일 이상' : '6개월 이상 운동했고 주 4일 이상'}일 때 써요. 대신 알맞은 분할로 짰어요.`)
+  else if (want === 'body' && level >= 2 && n >= 4) {
+    strength = 4; split = 'body'
+    reasons.push('고른 대로 부위별 4분할(가슴·삼두, 등·이두, 하체, 어깨·몸통)로 짰어요.')
+    warnings.push('부위별 분할은 부위마다 주 1회라, 근육마다 주 2회 이상을 권하는 지침보다 적어요. 근육을 키우려면 상·하체 분할이나 PPL도 생각해 보세요.')
+  }
+  else if (want !== 'auto') warnings.push(`${{ full: '전신은', upperLower: '상·하체 분할은', ppl: '밀기·당기기·하체(PPL)는', body: '부위별 4분할은' }[want] || '고른 분할은'} ${want === 'full' ? '주 2일 이상' : want === 'ppl' ? '6개월 이상 운동했고 주 3일 이상' : '6개월 이상 운동했고 주 4일 이상'}일 때 써요. 대신 알맞은 분할로 짰어요.`)
   if (goal === 'fitness' && n >= 3 && want === 'auto') { strength = Math.min(strength, 2); split = 'full'; reasons.push('체력 향상이 목표라 유산소 일수를 먼저 채웠어요.') }
   if (!strengthPool.length) { strength = 0; warnings.push('조건에 맞는 근력 종목이 없어 유산소만 추천해요.'); shortages.push(explain('strength', cond)) }
 
@@ -93,6 +108,7 @@ export function recommend(input) {
   const templates = split === 'full'
     ? [{ title: '전신 A', ...pick(FULL) }, { title: '전신 B', ...pick(FULL.map(p => [p, 1])) }]
     : split === 'ppl' ? [{ title: '밀기', ...pick(PUSH) }, { title: '당기기', ...pick(PULL) }, { title: '하체', ...pick(LEGS) }]
+      : split === 'body' ? BODY.map(([title, specs]) => ({ title, ...fillMuscles(specs, strengthPool, rank) }))
       : [{ title: '상체', ...pick(UPPER) }, { title: '하체', ...pick(LOWER) }]
   const liked = (input.preferred || []).filter(name => templates.some(t => t.items.some(e => e.name === name)))
   if (liked.length) reasons.push(`좋아하는 운동(${liked.join(', ')})을 먼저 넣었어요.`)
@@ -134,7 +150,7 @@ export function recommend(input) {
 /** 근력일을 고릅니다. 전신은 이웃한 날을 피하고, 상·하체는 같은 부위가 연달아 오지 않게 번갈아 둡니다. */
 function placeStrength(days, count, split) {
   // 분할 루틴은 날마다 쓰는 근육이 달라 이어서 놓아도 됩니다.
-  if (split === 'upperLower' || split === 'ppl') return days.slice(0, count)
+  if (split === 'upperLower' || split === 'ppl' || split === 'body') return days.slice(0, count)
   const out = []
   const near = (a, b) => Math.abs(a - b) === 1 || Math.abs(a - b) === 6
   // 가능한 한 고르게: 앞에서부터 이웃하지 않는 날을 고릅니다. 두 시작점 중 더 많이 고른 쪽을 씁니다.
@@ -148,6 +164,17 @@ function placeStrength(days, count, split) {
   }
   out.push(...best.sort())
   return out
+}
+
+/** 근육마다 하나씩(그 근육을 주로 쓰는 종목). 채우지 못한 근육은 동작 패턴으로 돌려줘 부족 설명에 씁니다. */
+function fillMuscles(specs, pool, rank) {
+  const items = [], missing = []
+  for (const [muscle, optional] of specs) {
+    const e = rank(pool.filter(x => x.primary?.includes(muscle) && !items.includes(x)))[0]
+    if (e) items.push(e)
+    else if (!optional && !missing.includes(MUSCLE_PATTERN[muscle])) missing.push(MUSCLE_PATTERN[muscle])
+  }
+  return { items, missing }
 }
 
 /** 패턴마다 하나씩. [패턴, 몇 번째 후보] 형식이면 다른 종목을 먼저 고릅니다. */
