@@ -1,7 +1,7 @@
 // 운동 환경 프로필 동작 (meta.envProfiles, meta.envActive). 규칙은 domain/equipment.js
 import { S } from '../state.js'
 import { ctx } from './context.js'
-import { profilesOf, newProfile, copyProfile, PLACES, MAX_NOTE } from '../domain/equipment.js'
+import { profilesOf, newProfile, copyProfile, PLACES, MAX_NOTE, MAX_PLACE_NAME } from '../domain/equipment.js'
 import { josa } from '../domain/text.js'
 
 function saveProfiles(list, activeId) {
@@ -26,6 +26,7 @@ export function setProfile(k, v, id) {
     else p.weights[id] = w
   }
   else if (k === 'note') p.note = String(v).slice(0, MAX_NOTE)
+  else if (k === 'placeName') p.placeName = String(v).slice(0, MAX_PLACE_NAME)
   else if (['name', 'place', 'mode', 'minutes'].includes(k)) p[k] = k === 'name' ? String(v).slice(0, 20) : String(v)
   saveProfiles(list, current.id)
   S.reco = null

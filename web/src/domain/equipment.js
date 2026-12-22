@@ -45,7 +45,10 @@ export const EQUIP = Object.fromEntries(EQUIPMENT.map(e => [e.id, e]))
 export const equipName = id => EQUIP[id]?.name || id
 export const isHousehold = id => !!EQUIP[id]?.household
 
-export const PLACES = { gym: '헬스장', home: '집', outdoor: '야외' }
+export const PLACES = { gym: '헬스장', home: '집', outdoor: '야외', other: '기타' }
+export const MAX_PLACE_NAME = 20
+/** 장소 이름. 기타면 직접 적은 이름(예: 회사 체력단련실) */
+export const placeLabel = p => (p?.place === 'other' && (p.placeName || '').trim()) || PLACES[p?.place] || ''
 export const MODES = { bodyweight: '맨몸 운동만', equipment: '기구 운동만', mixed: '맨몸 + 기구 섞어서' }
 
 /** 장소별 새 프로필의 기본 사용 가능 기구 */
@@ -124,6 +127,7 @@ export function checkProfile(p, others = []) {
   if (name.length > 20) errors.push('환경 이름은 20자 이내로 적어 주세요.')
   if (others.some(o => o.id !== p.id && (o.name || '').trim() === name)) errors.push('같은 이름의 환경이 있어요.')
   if (!PLACES[p.place]) errors.push('장소를 골라 주세요.')
+  if ((p.placeName || '').length > MAX_PLACE_NAME) errors.push(`장소 이름은 ${MAX_PLACE_NAME}자 이내로 적어 주세요.`)
   if (!MODES[p.mode]) errors.push('운동 방식을 골라 주세요.')
   if (p.mode === 'equipment' && !usableGear(p).some(id => !isHousehold(id))) errors.push('기구 운동만 하려면 사용할 수 있는 기구를 하나 이상 골라 주세요.')
   for (const [id, w] of Object.entries(p.weights || {})) {

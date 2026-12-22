@@ -4,7 +4,8 @@ import { lastSets } from '../domain/records.js'
 import { byName, AREAS, missingGear } from '../domain/exercises.js'
 import { substitutes, conditions } from '../domain/recommend.js'
 import { profilesOf, equipName, envFor, usableGear, maxKgFor } from '../domain/equipment.js'
-import { itemHasRecord } from '../domain/plan.js'
+import { itemHasRecord, MAX_UNTIL_DAYS } from '../domain/plan.js'
+import { addDays } from '../domain/dates.js'
 import { setCount, suggestStatus, STATUS, MAX_SETS } from '../domain/log.js'
 import { suggest, sessions } from '../domain/progress.js'
 import { icon, esc, range, short, field, check } from './html.js'
@@ -76,8 +77,9 @@ function subPanel(j, name) {
   }
   const gearOff = r.gear?.length && prof ? `<button class="soft wide" data-action="sub-gear-off" data-gear="${esc(r.gear.join(','))}">${esc(prof.name)} 환경에서 ${esc(r.gear.map(equipName).join('·'))} 잠시 빼기</button>` : ''
   const body = r.status === 'ok'
-    ? r.list.map(x => `<div class=line><div class=grow><b>${esc(x.name)}</b><br><small>${esc(x.why)}</small></div><div class="row wrap"><button class="primary small" data-action="sub-today" data-j="${j}" data-name="${esc(x.name)}">오늘만</button><button class="soft small" data-action="sub-week" data-j="${j}" data-name="${esc(x.name)}">이번 주만</button><button class="soft small" data-action="sub-all" data-j="${j}" data-name="${esc(x.name)}">앞으로도</button></div></div>`).join('') + (r.tips ? tips(r.tips) : '') +
-      '<p class=sub><b>오늘만</b>은 이날 기록에만 남고 계획은 그대로예요. <b>이번 주만</b>은 일요일까지 바꾸고 다음 주부터 원래 종목으로 돌아와요. <b>앞으로도</b>는 계획에서 이 종목을 모두 바꾼 새 버전을 만들어요(지난 날과 기록한 날은 그대로).</p>'
+    ? r.list.map(x => `<div class=line><div class=grow><b>${esc(x.name)}</b><br><small>${esc(x.why)}</small></div><div class="row wrap"><button class="primary small" data-action="sub-today" data-j="${j}" data-name="${esc(x.name)}">오늘만</button><button class="soft small" data-action="sub-week" data-j="${j}" data-name="${esc(x.name)}">이번 주만</button><button class="soft small" data-action="sub-until" data-j="${j}" data-name="${esc(x.name)}">정한 날까지</button><button class="soft small" data-action="sub-all" data-j="${j}" data-name="${esc(x.name)}">앞으로도</button></div></div>`).join('') + (r.tips ? tips(r.tips) : '') +
+      `<label class=field>정한 날까지 바꿀 때 마지막 날<input type=date id=sub-until min="${S.today}" max="${addDays(S.today, MAX_UNTIL_DAYS)}" value="${esc(st.until || '')}"></label>` +
+      `<p class=sub><b>오늘만</b>은 이날 기록에만 남고 계획은 그대로예요. <b>이번 주만</b>은 일요일까지, <b>정한 날까지</b>는 고른 날(${MAX_UNTIL_DAYS / 7}주 안)까지 바꾸고 그 뒤에는 원래 종목으로 돌아와요. <b>앞으로도</b>는 계획에서 이 종목을 모두 바꾼 새 버전을 만들어요(지난 날과 기록한 날은 그대로).</p>`
     : `<p>지금 조건으로는 바꿀 운동이 없어요.</p>${tips(r.tips)}`
   const never = st.reason === 'dislike' ? `<button class="soft wide" data-action="sub-exclude" data-name="${esc(name)}">${esc(josa(name, '을'))} 추천에서 빼기</button>` : ''
   return head + note + body + gearOff + never + foot

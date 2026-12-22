@@ -14,7 +14,7 @@ import { profilesOf, envFor } from './domain/equipment.js'
 import * as RL from './domain/reco-log.js'
 import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
-import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord } from './domain/plan.js'
+import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord, checkUntil } from './domain/plan.js'
 import { josa } from './domain/text.js'
 import { evaluate } from './domain/profile.js'
 import { num, lastSets } from './domain/records.js'
@@ -241,6 +241,11 @@ document.addEventListener('click', e => {
     },
     'sub-pain-list': () => { S.subst = { ...S.subst, afterPain: true }; renderKeep() },
     'sub-week': () => swapAll(+el.dataset.j, el.dataset.name, addDays(S.today, 6 - weekday(S.today))),
+    'sub-until': () => {
+      const until = $('#sub-until')?.value || '', err = checkUntil(until, S.today)
+      if (err) { S.subst = { ...S.subst, until }; toast(err); $('#sub-until')?.focus(); return }
+      swapAll(+el.dataset.j, el.dataset.name, until)
+    },
     'sub-sets': () => setsToday(+el.dataset.j, el.dataset.n),
     'sub-exclude': () => {
       const n = el.dataset.name
@@ -382,6 +387,7 @@ document.addEventListener('change', e => {
   const el = e.target
   switch (el.dataset.action) {
     case undefined:
+      if (el.id === 'sub-until' && S.subst) { S.subst = { ...S.subst, until: el.value }; break }
       if (el.dataset.acc) { LA.setOpening(el.dataset.acc, el.value); renderKeep(); break }
       if (el.dataset.cat) { LA.renameCategory(el.dataset.cat, el.value); renderKeep(); break }
       if (el.dataset.loc) { IA.renameLocation(el.dataset.loc, el.value); renderKeep(); break }
@@ -824,7 +830,7 @@ function swapAll(j, name, until = '') {
   const todayOpen = !hasWorkoutRecord(S.days[date])
   const startDate = todayOpen ? date : dates[S.i + 1]
   const next = startDate && (!until || startDate <= until) && applyEdits(S.versions, [{ op: 'replaceAll', date: startDate, from, name, ...(until ? { until } : {}) }], { today: S.today, records: S.days })
-  if (!next) { swapToday(j, name); return toast(until ? '이번 주에 바꿀 계획이 오늘뿐이라 오늘만 바꿨어요.' : '앞으로 바꿀 계획이 없어 오늘만 바꿨어요.') }
+  if (!next) { swapToday(j, name); return toast(until ? '그날까지 바꿀 계획이 오늘뿐이라 오늘만 바꿨어요.' : '앞으로 바꿀 계획이 없어 오늘만 바꿨어요.') }
   const n = diff(S.versions, next).length
   const span = until ? `${+until.slice(5, 7)}월 ${+until.slice(8)}일까지 ${n}일` : `앞으로 ${n}일`
   if (!confirm(`${span}의 계획에서 ${josa(from, '을')} ${josa(name, '으로')} 바꾼 새 버전을 만들까요?\n지난 날짜와 운동을 기록한 날은 그대로예요.${until ? ' 그 뒤에는 원래 종목으로 돌아와요.' : ''}`)) return

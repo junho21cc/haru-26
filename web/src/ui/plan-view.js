@@ -5,7 +5,7 @@ import { resolve, diff, applyEdits, planVersion, expand, estimate, editable, has
 import { recommend, MIN_MINUTES, SPLITS } from '../domain/recommend.js'
 import { recoHistory } from './reco-history.js'
 import { EXERCISES, byName, PATTERNS, AREAS } from '../domain/exercises.js'
-import { EQUIPMENT, PLACES, MODES, profilesOf, checkProfile, equipName, usableGear, WEIGHT_GEAR, MAX_KG, MAX_NOTE } from '../domain/equipment.js'
+import { EQUIPMENT, PLACES, MODES, profilesOf, checkProfile, equipName, usableGear, WEIGHT_GEAR, MAX_KG, MAX_NOTE, MAX_PLACE_NAME, placeLabel } from '../domain/equipment.js'
 import { josa } from '../domain/text.js'
 import { screen } from '../domain/screening.js'
 import { ageFrom, baseGoal } from '../domain/nutrition.js'
@@ -127,7 +127,7 @@ function recommendForm() {
     : r.status === 'blocked' ? `<div class="card warn"><p>${BLOCKED[r.reason] || '자동 추천을 할 수 없어요.'}</p>${shortageList(r.shortages)}<p class=sub>직접 만들기로 계획을 세우고 기록할 수 있어요.</p></div>` : ''
   const prof = activeProfile(), { profiles: list } = profiles()
   const envCard = prof
-    ? `<div class=card><div class=row><b>${esc(prof.name)}</b><button class="soft small" data-action="plan-mode" data-mode="env">환경 바꾸기·고치기</button></div><p class=sub>${PLACES[prof.place]} · ${MODES[prof.mode]} · 사용 가능한 기구 ${usableGear(prof).length ? usableGear(prof).map(equipName).map(esc).join(', ') : '없음'}${prof.excluded?.length ? ` · 잠시 뺀 기구 ${prof.excluded.map(equipName).map(esc).join(', ')}` : ''}${prof.wanted.length ? ` · 쓰고 싶은 기구 ${prof.wanted.map(equipName).map(esc).join(', ')}` : ''}</p>${list.length > 1 ? `<label class=field>다른 환경으로 추천<select data-action="env-use">${list.map(p => `<option value="${esc(p.id)}" ${p.id === prof.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}</div>`
+    ? `<div class=card><div class=row><b>${esc(prof.name)}</b><button class="soft small" data-action="plan-mode" data-mode="env">환경 바꾸기·고치기</button></div><p class=sub>${esc(placeLabel(prof))} · ${MODES[prof.mode]} · 사용 가능한 기구 ${usableGear(prof).length ? usableGear(prof).map(equipName).map(esc).join(', ') : '없음'}${prof.excluded?.length ? ` · 잠시 뺀 기구 ${prof.excluded.map(equipName).map(esc).join(', ')}` : ''}${prof.wanted.length ? ` · 쓰고 싶은 기구 ${prof.wanted.map(equipName).map(esc).join(', ')}` : ''}</p>${list.length > 1 ? `<label class=field>다른 환경으로 추천<select data-action="env-use">${list.map(p => `<option value="${esc(p.id)}" ${p.id === prof.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}</div>`
     : `<div class="card warn"><p>먼저 운동할 곳과 쓸 수 있는 기구를 정해 주세요.</p><button class="primary wide" data-action="plan-mode" data-mode="env">운동 환경 정하기</button></div>`
   return `<h1>계획 추천받기</h1><p class=sub>입력한 조건은 기기에 저장되고, 동기화를 켜면 서버에도 보관돼요. 추천은 초안으로 열리고, 고친 뒤 확정해야 적용돼요.</p>
 <h2>운동 환경</h2>${envCard}
@@ -221,11 +221,12 @@ function envEditor() {
   const tabs = list.length > 1 ? `<div class="row wrap">${list.map(p => `<button class="soft small ${p.id === active.id ? 'on' : ''}" aria-pressed="${p.id === active.id}" data-action="env-use" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div>` : ''
   const modes = Object.entries(MODES).map(([k, t]) => `<label class=ask><input type=radio name=envmode data-k="mode" data-owner="envp" value="${k}" ${active.mode === k ? 'checked' : ''}>${t}</label>`).join('')
   const places = `<label class=field>장소<select data-k="place" data-owner="envp">${Object.entries(PLACES).map(([k, t]) => `<option value="${k}" ${active.place === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`
+  const placeName = active.place === 'other' ? `<label class=field>장소 이름<input data-k="placeName" data-owner="envp" maxlength="${MAX_PLACE_NAME}" placeholder="예: 회사 체력단련실" value="${esc(active.placeName || '')}"></label>` : ''
   const groups = [['집에 있는 물건', EQUIPMENT.filter(e => e.household)], ['운동기구', EQUIPMENT.filter(e => !e.household)]]
   const gear = groups.map(([title, items]) => `<h3>${title}</h3><div class=equip>${items.map(e => equipCard(active, e)).join('')}</div>`).join('')
   const off = active.wanted.filter(id => !active.available.includes(id))
   return `<h1>운동 환경</h1><p class=sub>지금 쓰는 환경으로 계획을 추천하고 대체 운동을 찾아요. 환경을 바꾸거나 지워도 이미 확정한 계획과 기록은 그대로예요.</p>${tabs}
-<div class=card><div class=grid>${pIn(active, 'name', '이름')}${places}${pIn(active, 'minutes', `하루 운동 시간(분, ${MIN_MINUTES} 이상)`, 'number', 'min="0"')}</div>
+<div class=card><div class=grid>${pIn(active, 'name', '이름')}${places}${placeName}${pIn(active, 'minutes', `하루 운동 시간(분, ${MIN_MINUTES} 이상)`, 'number', 'min="0"')}</div>
 <label class=field>메모<input data-k="note" data-owner="envp" maxlength="${MAX_NOTE}" placeholder="예: 층간소음 때문에 점프 금지, 매트 한 장 넓이" value="${esc(active.note || '')}"></label>
 <p><b>운동 방식</b></p><div class="row wrap">${modes}</div><small>${{ bodyweight: '기구 없이 몸무게와 의자 같은 집 물건만 써요.', equipment: '기구를 쓰는 종목만 골라요. 맨몸 몸통 운동도 빠져요.', mixed: '맨몸 종목과 기구 종목을 함께 골라요.' }[active.mode]}</small>
 ${errors.map(t => `<p class=warn-text>${esc(t)}</p>`).join('')}</div>
