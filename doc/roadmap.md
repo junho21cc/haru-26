@@ -95,7 +95,7 @@ flowchart LR
 | 항목 | 내용 | 상태 |
 | --- | --- | --- |
 | 환경 프로필, 기구 16종, 필수·대체 기구, 환경 기반 추천, 오늘만·앞으로 대체 | [exercise.md](exercise.md) | 구현됨 ([junho21cc/haru-26#23](https://github.com/junho21cc/haru-26/pull/23)) |
-| 기구 약 40종·분류·시설 구분·영어 이름·사용법 | [equipment.md](equipment.md) | 29종·분류·시설·영어 이름·사용법 구현됨. 새 기구를 쓰는 종목은 아직 |
+| 기구 약 40종·분류·시설 구분·영어 이름·사용법 | [equipment.md](equipment.md) | 구현됨 (29종·분류·시설·영어 이름·사용법, 새 기구 종목 14개) |
 | 환경 프로필 확장(제외 기구, 중량 범위, 복사, 장소 "기타"), 오늘의 환경 | [exercise.md](exercise.md#2-운동-환경-프로필) | 구현됨 |
 | 대체 사유(고장·쉬움·통증·시간)와 범위(이번 주·기간·제외) | [exercise.md](exercise.md#3-대체-운동과-계획-변경) | 구현됨 |
 | PPL·부위별 분할, 종목 데이터 확장(근육·호흡·실수) | [recommendation.md](recommendation.md#루틴-선택-제품-규칙) | 구현됨 (PPL·부위별 4분할·좋아하는 운동·근육·호흡·자주 하는 실수) |
