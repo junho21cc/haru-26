@@ -67,3 +67,13 @@ test('이번 주만: 기간 안에서만 바뀌고 끝나면 원래 계획으로
   for (const d of before) assert.ok(!has(d, from) && has(d, to), `기간 안 ${d}`)
   for (const d of after) assert.ok(has(d, from), `기간 뒤 원래대로 ${d}`)
 })
+
+test('정한 날까지: 오늘~84일 뒤만 되고, 그 날 다음부터 원래 종목', async () => {
+  const { checkUntil } = await import('../web/src/domain/plan.js')
+  const T = '2027-03-03'
+  assert.equal(checkUntil('', T), '언제까지 바꿀지 날짜를 골라 주세요.')
+  assert.equal(checkUntil('2027-03-02', T), '오늘이나 그 뒤 날짜를 골라 주세요.')
+  assert.equal(checkUntil(T, T), '')
+  assert.equal(checkUntil('2027-05-26', T), '', '84일 뒤')
+  assert.match(checkUntil('2027-05-27', T), /12주 안/)
+})

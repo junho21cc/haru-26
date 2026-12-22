@@ -72,3 +72,14 @@ test('오늘의 환경: 하루 기록에 고른 환경을 쓰고, 없거나 지�
   assert.equal(envFor(meta, { envToday: 'env-gone' }).id, 'env-gym')
   assert.equal(envFor({}, { envToday: 'env-home' }), null, '환경이 없으면 null')
 })
+
+test('장소 기타: 직접 적은 이름을 쓰고 20자까지, 기본 기구는 없다', async () => {
+  const { placeLabel, defaultGear } = await import('../web/src/domain/equipment.js')
+  const p = { ...newProfile({ name: '회사', place: 'other' }, 3), placeName: '회사 체력단련실' }
+  assert.equal(placeLabel(p), '회사 체력단련실')
+  assert.equal(placeLabel({ ...p, placeName: '  ' }), '기타')
+  assert.equal(placeLabel(home()), '집')
+  assert.deepEqual(defaultGear('other'), [])
+  assert.deepEqual(checkProfile(p), [])
+  assert.deepEqual(checkProfile({ ...p, placeName: 'x'.repeat(21) }), ['장소 이름은 20자 이내로 적어 주세요.'])
+})

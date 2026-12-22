@@ -214,6 +214,19 @@ export function applyEdits(versions, edits, { today, records, at = today }) {
 export const planVersion = (versions, draft, at, source) =>
   ({ v: nextV(versions), at, start: draft.start, source, name: draft.name || '내 계획', days: expand(draft), ...(draft.env ? { env: draft.env } : {}), ...(draft.recoId ? { reco: draft.recoId } : {}) })
 
+// ---------- 정한 날까지 바꾸기 ----------
+
+/** 대체 운동 "정한 날까지"의 가장 긴 기간(일). 그보다 길면 "앞으로도"를 쓰도록 안내합니다. */
+export const MAX_UNTIL_DAYS = 84
+
+/** 정한 날 검사. 오늘~84일 뒤만 됩니다. 문제가 없으면 빈 문자열 */
+export function checkUntil(until, today, max = MAX_UNTIL_DAYS) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(until || '')) return '언제까지 바꿀지 날짜를 골라 주세요.'
+  if (until < today) return '오늘이나 그 뒤 날짜를 골라 주세요.'
+  if (daysBetween(today, until) > max) return `정한 날까지는 ${max / 7}주 안에서 골라 주세요. 더 길면 "앞으로도"를 쓰세요.`
+  return ''
+}
+
 // ---------- 오늘만 바꾸기 ----------
 
 /** 종목 j에 세트 값이나 완료가 기록됐는지. 기록이 있으면 그 종목은 바꾸지 않습니다. */
