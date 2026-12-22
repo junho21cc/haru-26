@@ -368,6 +368,8 @@ erDiagram
   }
 ```
 
+`recommendations`는 아직 테이블로 만들지 않았습니다. 지금은 같은 항목(종류, 엔진 버전, 입력 요약, 제안, 이유, 결정, 결정 시각)을 동기화되는 `meta.recoLog`에 최근 30개만 둡니다([recommendation.md](recommendation.md#9-저장과-검증)). 기록이 많아지거나 서버에서 모아 볼 필요가 생기면 테이블로 옮깁니다.
+
 운영용으로 `sync_operations(user_id, operation_id, request_hash, result, created_at)`와 `import_batches(user_id, source_hash, counts, created_at)`를 둡니다. 로그인 라이브러리의 테이블은 별도 스키마로 관리합니다.
 
 기존 앱의 지원금 수령·사용액은 이전할 때 보존해야 합니다. `expenses`와 의미가 다르므로 `support_entries(user_id, entry_date, received_krw, used_krw, memo)`로 나눕니다. 준비운동·기상 같은 하루 체크 항목은 `checklist_entries(user_id, entry_date, item_key, checked)`, 가족 요약의 다음 계획은 `monthly_notes(user_id, month, text)`에 둡니다.
