@@ -2,7 +2,7 @@
 // 바꾼 내용은 확정하기 전까지 저장하지 않고, 확정하면 새 버전이 됩니다(지난 날짜는 그대로).
 import { S, dates } from '../state.js'
 import { resolve, diff, applyEdits, planVersion, expand, estimate, editable, hasWorkoutRecord, checkDraft, setsFor, LEGACY, MAX_WEEKS } from '../domain/plan.js'
-import { recommend, MIN_MINUTES } from '../domain/recommend.js'
+import { recommend, MIN_MINUTES, SPLITS } from '../domain/recommend.js'
 import { EXERCISES, byName, PATTERNS, AREAS } from '../domain/exercises.js'
 import { EQUIPMENT, PLACES, MODES, profilesOf, checkProfile, equipName, usableGear, WEIGHT_GEAR, MAX_KG, MAX_NOTE } from '../domain/equipment.js'
 import { josa } from '../domain/text.js'
@@ -103,7 +103,7 @@ export function recommendInput() {
     level: +e.level || 0, weekdays: WEEKDAYS.map((_, d) => d).filter(d => e['d' + d]), minutes: +(prof?.minutes || e.minutes) || 0,
     place: prof?.place, mode: prof?.mode, available: prof ? usableGear(prof) : undefined, wanted: prof?.wanted || [], env: prof ? { id: prof.id, name: prof.name } : undefined,
     injuries: Object.keys(AREAS).filter(a => e['a_' + a]),
-    excluded: EXERCISES.map(x => x.name).filter(n => e['x_' + n]), preferred: [], cardioMin: +e.cardioMin || 15,
+    excluded: EXERCISES.map(x => x.name).filter(n => e['x_' + n]), preferred: EXERCISES.map(x => x.name).filter(n => e['p_' + n] && !e['x_' + n]), split: SPLITS[e.split] ? e.split : 'auto', cardioMin: +e.cardioMin || 15,
     weeks: +e.weeks || 12, start: e.start || nextMonday(),
   }
 }
@@ -133,6 +133,8 @@ function recommendForm() {
 <h2>나에 대한 조건</h2><div class=card><div class=grid>${select('level', '운동 경험', { 1: '처음이거나 6개월 미만', 2: '6개월 이상 꾸준히' })}${prof?.minutes ? '' : input('minutes', `하루 운동 시간(분, ${MIN_MINUTES} 이상)`, 'number', 'min="0"')}${input('cardioMin', '지금 편하게 할 수 있는 유산소(분)', 'number', 'min="0"')}${input('weeks', `기간(1~${MAX_WEEKS}주)`, 'number', `min="1" max="${MAX_WEEKS}"`)}${input('start', '시작일', 'date', `min="${S.today}"`)}</div>${prof?.minutes ? `<p class=sub>하루 운동 시간은 환경에 적은 ${esc(prof.minutes)}분을 써요.</p>` : ''}
 <p><b>운동 가능한 요일</b></p><div class="row wrap">${WEEKDAYS.map((w, d) => check('d' + d, w)).join('')}</div>
 <p><b>불편한 부위</b> <small>해당 부위에 부담이 가는 종목을 빼요</small></p><div class="row wrap">${Object.entries(AREAS).map(([a, t]) => check('a_' + a, t)).join('')}</div>
+${select('split', '루틴 나누기', SPLITS)}<small>상·하체 분할은 6개월 이상·주 4일 이상, 밀기·당기기·하체(PPL)는 6개월 이상·주 3일 이상일 때 써요. 맞지 않으면 알맞은 분할로 짜고 알려 줘요.</small>
+<details><summary>좋아하는 운동${(() => { const n = EXERCISES.filter(x => env()['p_' + x.name]).length; return n ? ` ${n}개` : '' })()}</summary><p class=sub>조건에 맞으면 먼저 넣어요. 빼고 싶은 운동으로 고른 종목은 넣지 않아요.</p>${EXERCISES.filter(x => x.pattern !== 'cardio').map(x => check('p_' + x.name, x.name + ' · ' + PATTERNS[x.pattern])).join('')}</details>
 <details><summary>빼고 싶은 운동</summary>${EXERCISES.map(e => check('x_' + e.name, e.name + ' · ' + PATTERNS[e.pattern])).join('')}</details>
 <button class="primary wide" data-action="reco-run" ${prof ? '' : 'disabled'}>추천 초안 만들기</button></div>${result}`
 }
