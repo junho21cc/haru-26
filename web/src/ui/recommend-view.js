@@ -7,6 +7,7 @@ import { currentTarget } from '../domain/profile.js'
 import { toBasis } from '../domain/food.js'
 import { myFoods } from '../actions/food.js'
 import { mySlots, todayDiet } from '../actions/meals.js'
+import { recoHistory } from './reco-history.js'
 
 const DAYS = ['월', '화', '수', '목', '금', '토', '일']
 const won = v => Math.round(v).toLocaleString('ko-KR') + '원'
@@ -60,5 +61,5 @@ ${res.warnings.map(x => `<p class=sub><b>확인:</b> ${esc(x)}</p>`).join('')}
     }
     if (rows.length) subs = `<p><b>더 싼 대체 식품</b></p>${rows.join('')}<small>가격은 최근 산 묶음 기준이에요. 바꾸면 내 식단의 그 식품이 모두 같은 영양 양으로 바뀌어요.</small>`
   }
-  return `<h2>식단 추천</h2><div class=card>${body}${subs}</div>`
+  return `<h2>식단 추천</h2><div class=card>${body}${subs}${recoHistory('diet')}</div>`
 }

@@ -212,7 +212,7 @@ export function applyEdits(versions, edits, { today, records, at = today }) {
 
 /** 새 계획을 시작일부터 적용하는 버전 */
 export const planVersion = (versions, draft, at, source) =>
-  ({ v: nextV(versions), at, start: draft.start, source, name: draft.name || '내 계획', days: expand(draft), ...(draft.env ? { env: draft.env } : {}) })
+  ({ v: nextV(versions), at, start: draft.start, source, name: draft.name || '내 계획', days: expand(draft), ...(draft.env ? { env: draft.env } : {}), ...(draft.recoId ? { reco: draft.recoId } : {}) })
 
 // ---------- 오늘만 바꾸기 ----------
 

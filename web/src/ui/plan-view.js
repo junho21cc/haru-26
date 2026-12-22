@@ -3,6 +3,7 @@
 import { S, dates } from '../state.js'
 import { resolve, diff, applyEdits, planVersion, expand, estimate, editable, hasWorkoutRecord, checkDraft, setsFor, LEGACY, MAX_WEEKS } from '../domain/plan.js'
 import { recommend, MIN_MINUTES, SPLITS } from '../domain/recommend.js'
+import { recoHistory } from './reco-history.js'
 import { EXERCISES, byName, PATTERNS, AREAS } from '../domain/exercises.js'
 import { EQUIPMENT, PLACES, MODES, profilesOf, checkProfile, equipName, usableGear, WEIGHT_GEAR, MAX_KG, MAX_NOTE } from '../domain/equipment.js'
 import { josa } from '../domain/text.js'
@@ -136,7 +137,7 @@ function recommendForm() {
 ${select('split', '루틴 나누기', SPLITS)}<small>상·하체 분할은 6개월 이상·주 4일 이상, 밀기·당기기·하체(PPL)는 6개월 이상·주 3일 이상일 때 써요. 맞지 않으면 알맞은 분할로 짜고 알려 줘요.</small>
 <details><summary>좋아하는 운동${(() => { const n = EXERCISES.filter(x => env()['p_' + x.name]).length; return n ? ` ${n}개` : '' })()}</summary><p class=sub>조건에 맞으면 먼저 넣어요. 빼고 싶은 운동으로 고른 종목은 넣지 않아요.</p>${EXERCISES.filter(x => x.pattern !== 'cardio').map(x => check('p_' + x.name, x.name + ' · ' + PATTERNS[x.pattern])).join('')}</details>
 <details><summary>빼고 싶은 운동</summary>${EXERCISES.map(e => check('x_' + e.name, e.name + ' · ' + PATTERNS[e.pattern])).join('')}</details>
-<button class="primary wide" data-action="reco-run" ${prof ? '' : 'disabled'}>추천 초안 만들기</button></div>${result}`
+<button class="primary wide" data-action="reco-run" ${prof ? '' : 'disabled'}>추천 초안 만들기</button>${recoHistory('plan')}</div>${result}`
 }
 
 // ---------- 초안 편집 ----------

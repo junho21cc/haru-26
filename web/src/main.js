@@ -11,6 +11,7 @@ import * as Items from './actions/items.js'
 import { bind } from './actions/context.js'
 import { setProfile, addProfile, useProfile, deleteProfile, duplicateProfile } from './actions/environment.js'
 import { profilesOf, envFor } from './domain/equipment.js'
+import * as RL from './domain/reco-log.js'
 import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
 import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord } from './domain/plan.js'
@@ -221,10 +222,10 @@ document.addEventListener('click', e => {
     'pending-clear': () => { S.pending = []; render() },
     'pending-save': () => { const p = PL.preview(); if (p?.next) savePlan(p.next, '새 버전으로 바꿨어요. 지난 날짜는 그대로예요.') },
     'reco-run': runRecommend,
-    'draft-new': () => { S.reco = null; setMeta('planDraft', PL.templateDraft(el.dataset.template, S.today)); render() },
+    'draft-new': () => { decideReco(S.meta.planDraft?.recoId, 'replaced'); S.reco = null; setMeta('planDraft', PL.templateDraft(el.dataset.template, S.today)); render() },
     'draft-preview': () => { S.draftPreview = true; $('#draft-preview').innerHTML = PL.draftDiff() },
     'draft-save': saveDraft,
-    'draft-discard': () => { if (confirm('초안을 버릴까요?')) { setMeta('planDraft', null); S.reco = null; render() } },
+    'draft-discard': () => { if (confirm('초안을 버릴까요?')) { decideReco(S.meta.planDraft?.recoId, 'rejected'); setMeta('planDraft', null); S.reco = null; render() } },
     'item-remove': () => editDraft(d => d.pattern[+el.dataset.slot].items.splice(+el.dataset.item, 1)),
     'onboard-hide': () => { setMeta('onboardHidden', true); render() },
     'env-new': () => addProfile(el.dataset.place),
@@ -321,9 +322,14 @@ document.addEventListener('click', e => {
     'inv-undo': () => { if (confirm('이 기록을 되돌릴까요? 수량이 다시 늘어나요.')) { IA.undoMove(el.dataset.key); renderKeep() } },
     'loc-add': () => { if (IA.addLocation($('#loc-name').value)) renderKeep() },
     slot: () => MA.setSlot(el.dataset.id, el.dataset.v),
-    'rec-run': () => { S.recDraft = { day: S.dietDay ?? weekday(dates[S.i]), result: RV.runRecommend() }; renderKeep() },
-    'rec-close': () => { S.recDraft = null; renderKeep() },
-    'rec-apply': () => { const r = S.recDraft; if (r?.result.status === 'ok' && confirm(`${'월화수목금토일'[r.day]}요일 내 식단의 ${r.result.draft.map(m => m.name).join('·')} 계획을 추천으로 바꿀까요? 지난 날의 계획과 기록은 그대로예요.`) && MA.applyDraft(r.day, r.result.draft)) { S.recDraft = null; S.dietEdit = true; S.dietDay = r.day; toast('내 식단에 적용했어요. 언제든 고칠 수 있어요.'); renderKeep() } },
+    'rec-run': () => {
+      const day = S.dietDay ?? weekday(dates[S.i]), result = RV.runRecommend()
+      let recId = ''
+      if (result.status === 'ok') { const entry = RL.dietEntry(day, result); recId = entry.id; setMeta('recoLog', RL.addEntry(S.meta.recoLog, entry)) }
+      S.recDraft = { day, result, recId }; renderKeep()
+    },
+    'rec-close': () => { decideReco(S.recDraft?.recId, 'rejected'); S.recDraft = null; renderKeep() },
+    'rec-apply': () => { const r = S.recDraft; if (r?.result.status === 'ok' && confirm(`${'월화수목금토일'[r.day]}요일 내 식단의 ${r.result.draft.map(m => m.name).join('·')} 계획을 추천으로 바꿀까요? 지난 날의 계획과 기록은 그대로예요.`) && MA.applyDraft(r.day, r.result.draft)) { decideReco(r.recId, 'accepted'); S.recDraft = null; S.dietEdit = true; S.dietDay = r.day; toast('내 식단에 적용했어요. 언제든 고칠 수 있어요.'); renderKeep() } },
     'rec-sub': () => { const a = S.items[el.dataset.from], b = S.items[el.dataset.to]; if (a && b && confirm(`내 식단의 ${a.name}을(를) 모두 ${b.name}(으)로 바꿀까요?`)) { const n = MA.replaceInDiet(el.dataset.from, el.dataset.to, el.dataset.nut); toast(n ? `${n}곳을 바꿨어요.` : '바꿀 곳이 없어요.'); renderKeep() } },
     'sh-make': () => { if (SA.makeList($('#sh-from').value, $('#sh-to').value)) renderKeep() },
     'sh-add': () => { if (SA.addItem(el.dataset.key, $('#sh-new-' + CSS.escape(el.dataset.key)).value)) renderKeep() },
@@ -831,16 +837,25 @@ function swapAll(j, name, until = '') {
 }
 
 function runRecommend() {
-  const r = recommend(PL.recommendInput())
+  const input = PL.recommendInput(), r = recommend(input)
   S.reco = r
-  if (r.status === 'ok') { setMeta('planDraft', r.draft); S.planMode = 'draft'; S.draftPreview = false }
+  if (r.status === 'ok') {
+    // 추천을 기록하고 초안에 기록 id를 붙입니다. 확정·버리기 때 결정을 남깁니다.
+    const entry = RL.planEntry(input, r)
+    setMeta('recoLog', RL.addEntry(S.meta.recoLog, entry))
+    setMeta('planDraft', { ...r.draft, recoId: entry.id }); S.planMode = 'draft'; S.draftPreview = false
+  }
   render()
 }
+
+/** 추천 기록에 결정을 남깁니다(결정 전 항목만). */
+const decideReco = (id, status) => { if (id) setMeta('recoLog', RL.decide(S.meta.recoLog, id, status)) }
 
 function saveDraft() {
   const d = S.meta.planDraft
   if (!d || checkDraft(d, S.today, S.days).length) return toast('초안 입력을 확인해 주세요.')
-  const source = S.reco?.status === 'ok' ? 'recommend' : 'manual'
+  const source = S.reco?.status === 'ok' || d.recoId ? 'recommend' : 'manual'
+  if (d.recoId) decideReco(d.recoId, RL.planDecision((S.meta.recoLog || []).find(e => e.id === d.recoId), d))
   savePlan(planVersion(S.versions, d, S.today, source), d.start + '부터 새 계획을 적용해요.')
   setMeta('planDraft', null)
   S.reco = null
