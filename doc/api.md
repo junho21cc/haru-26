@@ -10,7 +10,7 @@
 | POST | `/auth/login` | `{ username, password }`. 틀리면 아이디·비밀번호를 구분하지 않고 401, 한도를 넘으면 429 |
 | POST | `/auth/logout` | 세션 폐기 |
 | PUT | `/auth/password` | `{ current, next }`. 다른 기기의 세션은 끝남 |
-| GET / DELETE | `/me` | 내 정보(`id`, `username`, 동의 상태) / 계정 삭제(`{ password }`로 본인 확인) |
+| GET / DELETE | `/me` | 내 정보(`id`, `username`, 동의 상태, `consentVersion`, 보관 위치 `location`: `local`·`neon`) / 계정 삭제(`{ password }`로 본인 확인). 로그인 전 401 응답에도 `location`을 넣어 가입 화면이 맞는 동의 문구를 보여 줌 |
 | PUT | `/consents` | `{ kind: 'health' \| 'overseas', granted }` |
 | POST | `/sync/push` | 아래 3절 동기화 전송. 결과 `applied`·`duplicate`·`conflict`·`rejected` |
 | GET | `/sync/changes?cursor=` | `{ records: [{ kind, key, fields, revision }], cursor, more }` |

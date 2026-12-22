@@ -843,7 +843,7 @@ erDiagram
 | `app_users` | 아이디(소문자), bcrypt 비밀번호 해시(pgcrypto) | 없음(로그인 전에 찾음). API 역할은 해시를 뺀 열만 읽기 |
 | `auth_throttle` | 로그인·가입 시도 횟수(아이디별, IP 해시별) | 없음. API 역할은 접근 불가 |
 | `sessions` | 세션 토큰의 SHA-256, 만료 | 없음. API 역할은 접근 불가 |
-| `consents` | `health`(건강정보 서버 보관), `overseas`(국외 처리) 동의와 철회 | FORCE |
+| `consents` | `health`(건강정보 서버 보관), `overseas`(보관 위치: VM은 국내 보관, Neon은 국외 처리) 동의와 철회. `version`은 위치별 문구 버전 | FORCE |
 | `records` | `(user_id, kind, key)`마다 `fields`, `field_revs`, `revision`, `seq` | FORCE |
 | `sync_ops` | 처리한 작업 ID와 결과. 같은 작업은 한 번만 적용 | FORCE |
 

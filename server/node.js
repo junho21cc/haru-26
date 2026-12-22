@@ -21,7 +21,7 @@ if ((env.SIGNUP_CODE || '').length < 12) console.warn('SIGNUP_CODE가 없거나 
 const port = +(env.PORT || 3000), host = env.HOST || '127.0.0.1'
 const db = pgDb(env.DATABASE_URL, { max: +(env.PG_POOL_MAX || 10) })
 const config = configFrom(env)
-const server = createServer(nodeHandler({ app: createApp({ db, config }), webDir: fileURLToPath(new URL('../web/', import.meta.url)), origin: config.origin }))
+const server = createServer(nodeHandler({ app: createApp({ db, config: { ...config, location: 'local' } }), webDir: fileURLToPath(new URL('../web/', import.meta.url)), origin: config.origin }))
 server.listen(port, host, () => console.log(`하루씩 서버 http://${host}:${port}  (주소 ${config.origin})`))
 
 async function stop() {

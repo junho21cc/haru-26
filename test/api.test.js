@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { applySchema } from './fixtures.js'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
-import { createApp } from '../server/src/app.js'
+import { createApp, CONSENT_VERSIONS } from '../server/src/app.js'
 import { pgliteDb } from '../server/src/db.js'
 
 const ORIGIN = 'https://haru.test'
@@ -109,6 +109,28 @@ test('동의가 없으면 동기화하지 않음', async () => {
   await req('/consents', { method: 'PUT', cookie, body: { kind: 'health', granted: false } })
   assert.equal((await req('/sync/push', { method: 'POST', cookie, body: { operations: [op('2027-01-01', { kg: '71' })] } })).status, 403, '철회하면 멈춤')
   await req('/consents', { method: 'PUT', cookie, body: { kind: 'health', granted: true } })
+})
+
+test('보관 위치별 동의 버전: 로그인 전에도 위치를 알리고, 문구 버전이 바뀌면 다시 동의해야 동기화', async () => {
+  const anon = await req('/me')
+  assert.equal(anon.status, 401)
+  assert.deepEqual(await anon.json(), { error: { code: 'LOGIN_REQUIRED', message: '로그인이 필요해요.' }, location: 'neon' }, '위치를 정하지 않으면 예전(Neon) 문구')
+  const { cookie } = await login('me')
+  const neonMe = await (await req('/me', { cookie })).json()
+  assert.equal(neonMe.location, 'neon')
+  assert.equal(neonMe.consentVersion, CONSENT_VERSIONS.neon)
+  // 같은 DB를 VM(local) 서버로 열면 문구 버전이 달라 다시 동의해야 함
+  const vm = createApp({ db, config: { ...config, location: 'local' } })
+  const vreq = (path, o = {}) => vm(new Request(ORIGIN + '/api/v1' + path, { method: o.method || 'GET', headers: { 'CF-Connecting-IP': '10.1.1.1', Cookie: cookie, ...(o.body ? { 'Content-Type': 'application/json', Origin: ORIGIN } : {}) }, body: o.body ? JSON.stringify(o.body) : undefined }))
+  const vmMe = await (await vreq('/me')).json()
+  assert.equal(vmMe.location, 'local')
+  assert.equal(vmMe.consentVersion, CONSENT_VERSIONS.local)
+  assert.notEqual(vmMe.consents.health.version, vmMe.consentVersion)
+  assert.equal((await vreq('/sync/push', { method: 'POST', body: { operations: [op('2027-01-02', { kg: '70' })] } })).status, 403, '예전 버전 동의로는 동기화 안 함')
+  for (const kind of ['health', 'overseas']) await vreq('/consents', { method: 'PUT', body: { kind, granted: true } })
+  assert.equal((await (await vreq('/sync/push', { method: 'POST', body: { operations: [op('2027-01-02', { kg: '70' })] } })).json()).results[0].status, 'applied')
+  // 다른 테스트를 위해 Neon 버전 동의로 되돌림
+  for (const kind of ['health', 'overseas']) await req('/consents', { method: 'PUT', cookie, body: { kind, granted: true } })
 })
 
 test('필드 단위 병합, 같은 필드는 충돌, 같은 작업은 한 번만', async () => {

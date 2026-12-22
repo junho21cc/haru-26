@@ -554,6 +554,7 @@ async function checkServer() {
     S.server.available = !!body && (res.ok || body.error?.code === 'LOGIN_REQUIRED')
     S.server.offline = false
     S.server.me = res.ok ? body : null
+    S.server.location = body?.location || null
   } catch { S.server.available = false; S.server.offline = true }
   if (S.server.available && !S.syncState.apiSeen) { S.syncState.apiSeen = true; saveSync() }
   if (S.server.me && !await adopt()) return
