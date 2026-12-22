@@ -8,8 +8,9 @@
 //   level     1 초급부터 · 2 중급부터
 //   areas     부담이 가는 부위. 부상 부위와 겹치면 빼고 추천
 //   primary, secondary  주로 쓰는 근육과 함께 쓰는 근육(MUSCLES 키). 부위별 분할과 운동 화면 안내에 씁니다. 유산소는 비워 둡니다.
+//   breathing 호흡 안내(동작 패턴별 기본 + 종목별 덧붙임), mistakes 자주 하는 실수(종목별 2~3개). 운동 화면 "자세 · 대체 동작"에 보여 줍니다.
 import { P } from '../data/plan-2027.js'
-import { isHousehold } from './equipment.js'
+import { isHousehold, isFacility } from './equipment.js'
 
 // 집·야외 추천에 필요한 맨몸·밴드 종목. 안내문 형식은 P.guide와 같습니다.
 // [이름, 시작 자세, 동작, 주의할 점, 쉬운 변형, 기구와 세팅, 대체 운동, 대체 자세, 준비 연습, 마무리, 반복, 부위]
@@ -88,11 +89,51 @@ const MUSCLE_MAP = {
   '덤벨 원암 로우': [['back'], ['biceps']],
 }
 
+// 호흡 [제품 규칙]: 힘을 쓸 때 내쉬고 돌아올 때 들이마시며 숨을 오래 참지 않습니다(숨 참기는 혈압을 크게 올림).
+const BREATH = {
+  lift: '힘을 줄 때(밀거나 당기거나 일어설 때) 내쉬고, 천천히 돌아올 때 들이마셔요. 숨을 오래 참지 마세요.',
+  core: '자세를 버티는 동안 숨을 참지 말고 짧게 내쉬며 고르게 쉬어요.',
+  cardio: '짧게 말할 수 있을 만큼만 숨이 차게 해요. 말을 못 할 만큼 차면 속도를 줄여요.',
+}
+
+// 이름 → 자주 하는 실수
+const MISTAKES = {
+  '레그프레스': ['무릎이 안쪽으로 모인다', '내릴 때 엉덩이가 들리며 허리가 말린다', '밀어낸 끝에서 무릎을 끝까지 펴서 잠근다'],
+  '체스트프레스': ['어깨가 앞으로 말리며 귀 쪽으로 올라간다', '반동으로 밀어낸다'],
+  '시티드 케이블 로우': ['몸통을 뒤로 젖히며 당긴다', '어깨가 귀 쪽으로 올라간다'],
+  '레그컬': ['엉덩이가 패드에서 들린다', '내릴 때 힘을 빼고 툭 떨어뜨린다'],
+  '데드버그': ['허리가 바닥에서 뜬다', '팔다리를 너무 빨리 움직인다'],
+  '벤치 스쿼트': ['무릎이 안쪽으로 모인다', '뒤꿈치가 들린다', '의자에 털썩 앉는다'],
+  '인클라인 체스트프레스': ['어깨가 앞으로 말리며 귀 쪽으로 올라간다', '허리를 크게 젖혀 민다'],
+  '랫풀다운': ['몸을 뒤로 크게 젖혀 당긴다', '바를 목 뒤로 당긴다', '어깨를 으쓱 올린 채 당긴다'],
+  '글루트 브리지': ['엉덩이 대신 허리를 젖혀 올린다', '발이 엉덩이에서 너무 멀거나 가깝다'],
+  '버드독': ['팔다리를 들 때 골반이 돌아간다', '허리가 아래로 처진다'],
+  '고블릿 스쿼트': ['무릎이 안쪽으로 모인다', '상체가 너무 앞으로 숙여진다', '뒤꿈치가 들린다'],
+  '힙쓰러스트': ['끝에서 허리를 젖힌다', '턱이 들리며 목이 젖혀진다'],
+  '케틀벨 데드리프트': ['허리가 둥글게 말린다', '엉덩이를 뒤로 빼지 않고 무릎만 굽힌다'],
+  '덤벨 레터럴 레이즈': ['어깨를 으쓱 올린다', '몸을 흔들어 반동으로 든다'],
+  '스탠딩 카프 레이즈': ['튕기듯 빠르게 반복한다', '뒤꿈치를 끝까지 내리지 않는다'],
+  '벽 힙힌지': ['허리가 둥글게 말린다', '엉덩이 대신 무릎을 많이 굽힌다'],
+  '리버스 펙덱': ['어깨를 으쓱 올린다', '팔꿈치를 너무 굽혀 팔로 당긴다'],
+  '덤벨 컬': ['팔꿈치가 앞으로 움직인다', '몸을 젖혀 반동으로 든다'],
+  '케이블 푸시다운': ['팔꿈치가 몸에서 떨어져 움직인다', '상체를 숙여 몸무게로 누른다'],
+  '팔로프 프레스': ['밀어낼 때 몸통이 케이블 쪽으로 돌아간다', '숨을 참는다'],
+  '머신 숄더프레스': ['허리를 젖혀 민다', '반동으로 밀어 올린다'],
+  '의자 스쿼트': ['무릎이 안쪽으로 모인다', '의자에 털썩 앉는다'],
+  '벽 푸시업': ['엉덩이가 처지거나 들린다', '팔꿈치가 옆으로 크게 벌어진다'],
+  '밴드 로우': ['어깨를 으쓱 올린다', '몸통을 뒤로 젖히며 당긴다'],
+  '덤벨 원암 로우': ['당길 때 몸통이 돌아간다', '허리가 둥글게 말린다'],
+  '평지 걷기': ['처음부터 빠르게 걷는다', '시선을 발끝에 두고 등을 구부린다'],
+  '실내 자전거': ['안장이 낮아 무릎이 많이 굽혀진다', '처음부터 저항을 높게 둔다'],
+  '트레드밀 걷기': ['손잡이에 몸무게를 싣고 걷는다', '처음부터 속도나 경사를 높게 둔다'],
+}
+
 export const EXERCISES = GUIDES.map(g => {
   const [pattern, region, required, level, areas, reps, small = false, optional = []] = META[g[0]]
   const gear = required.length ? required.map(slot => slot[0]) : ['none']
   const [primary, secondary] = MUSCLE_MAP[g[0]] || [[], []]
-  return { name: g[0], pattern, region, required, optional, gear, level, areas, reps, small, primary, secondary, guide: g }
+  const breathing = pattern === 'cardio' ? BREATH.cardio : pattern === 'core' ? BREATH.core : BREATH.lift
+  return { name: g[0], pattern, region, required, optional, gear, level, areas, reps, small, primary, secondary, breathing, mistakes: MISTAKES[g[0]] || [], guide: g }
 })
 
 /** "주로 쓰는 근육 가슴 · 함께 쓰는 근육 삼두(팔 뒤), 어깨". 근육 정보가 없으면 빈 문자열 */
@@ -117,7 +158,8 @@ export const missingGear = (e, available) => (e?.required || []).filter(slot => 
 export function gearFor(e, available, mode = 'mixed') {
   const pick = []
   for (const slot of e.required) {
-    const ok = slot.filter(id => available.includes(id) && (mode !== 'bodyweight' || isHousehold(id)))
+    // 맨몸 운동 방식은 집 물건과 설치된 시설(철봉 등)만 씁니다.
+    const ok = slot.filter(id => available.includes(id) && (mode !== 'bodyweight' || isHousehold(id) || isFacility(id)))
     if (!ok.length) return null
     pick.push(ok[0])
   }

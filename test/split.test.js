@@ -82,3 +82,13 @@ test('부위별 4분할: 중급 주 4일+, 날마다 그 부위를 주로 쓰는
   assert.ok(few.warnings.some(t => t.includes('부위별 4분할은')))
   assert.ok(!slots(few).some(s => s.title === '가슴·삼두'))
 })
+
+test('호흡과 자주 하는 실수: 모든 종목에 있고, 근력은 숨 참지 않기 안내', async () => {
+  const { EXERCISES } = await import('../web/src/domain/exercises.js')
+  for (const e of EXERCISES) {
+    assert.ok(e.breathing, e.name)
+    assert.ok(e.mistakes.length >= 2 && e.mistakes.length <= 3, e.name)
+    if (!['cardio'].includes(e.pattern)) assert.match(e.breathing, /숨을 (오래 )?참지/, e.name)
+  }
+  assert.match(byName('체스트프레스').breathing, /힘을 줄 때.*내쉬/)
+})

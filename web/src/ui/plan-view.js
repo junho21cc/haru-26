@@ -5,7 +5,7 @@ import { resolve, diff, applyEdits, planVersion, expand, estimate, editable, has
 import { recommend, MIN_MINUTES, SPLITS } from '../domain/recommend.js'
 import { recoHistory } from './reco-history.js'
 import { EXERCISES, byName, PATTERNS, AREAS } from '../domain/exercises.js'
-import { EQUIPMENT, PLACES, MODES, profilesOf, checkProfile, equipName, usableGear, WEIGHT_GEAR, MAX_KG, MAX_NOTE, MAX_PLACE_NAME, placeLabel } from '../domain/equipment.js'
+import { EQUIPMENT, PLACES, MODES, profilesOf, checkProfile, equipName, usableGear, WEIGHT_GEAR, MAX_KG, MAX_NOTE, MAX_PLACE_NAME, placeLabel, CATEGORIES } from '../domain/equipment.js'
 import { josa } from '../domain/text.js'
 import { screen } from '../domain/screening.js'
 import { ageFrom, baseGoal } from '../domain/nutrition.js'
@@ -222,7 +222,7 @@ function envEditor() {
   const modes = Object.entries(MODES).map(([k, t]) => `<label class=ask><input type=radio name=envmode data-k="mode" data-owner="envp" value="${k}" ${active.mode === k ? 'checked' : ''}>${t}</label>`).join('')
   const places = `<label class=field>장소<select data-k="place" data-owner="envp">${Object.entries(PLACES).map(([k, t]) => `<option value="${k}" ${active.place === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`
   const placeName = active.place === 'other' ? `<label class=field>장소 이름<input data-k="placeName" data-owner="envp" maxlength="${MAX_PLACE_NAME}" placeholder="예: 회사 체력단련실" value="${esc(active.placeName || '')}"></label>` : ''
-  const groups = [['집에 있는 물건', EQUIPMENT.filter(e => e.household)], ['운동기구', EQUIPMENT.filter(e => !e.household)]]
+  const groups = Object.entries(CATEGORIES).map(([k, t]) => [t, EQUIPMENT.filter(e => e.category === k)]).filter(([, items]) => items.length)
   const gear = groups.map(([title, items]) => `<h3>${title}</h3><div class=equip>${items.map(e => equipCard(active, e)).join('')}</div>`).join('')
   const off = active.wanted.filter(id => !active.available.includes(id))
   return `<h1>운동 환경</h1><p class=sub>지금 쓰는 환경으로 계획을 추천하고 대체 운동을 찾아요. 환경을 바꾸거나 지워도 이미 확정한 계획과 기록은 그대로예요.</p>${tabs}
@@ -244,5 +244,5 @@ const weightRange = (p, e) => {
 function equipCard(p, e) {
   const av = p.available.includes(e.id), wa = p.wanted.includes(e.id)
   const uses = EXERCISES.filter(x => x.required.some(slot => slot.includes(e.id)) || x.optional.includes(e.id)).map(x => x.name)
-  return `<div class="equipcard ${av ? 'on' : ''}"><div class=pic>${e.img}</div><div class=grow><b>${esc(e.name)}</b><p class=sub>${esc(e.purpose)}</p><p class=sub>주요 부위 · ${e.areas.map(esc).join(', ')}</p>${uses.length ? `<details><summary>이 기구로 하는 종목 ${uses.length}개</summary><p class=sub>${uses.map(esc).join(', ')}</p></details>` : ''}<div class="row wrap"><label class=ask><input type=checkbox data-k="av_${e.id}" data-owner="envp" ${av ? 'checked' : ''}>사용 가능</label><label class=ask><input type=checkbox data-k="wa_${e.id}" data-owner="envp" ${wa ? 'checked' : ''}>쓰고 싶어요</label>${av ? `<label class=ask><input type=checkbox data-k="ex_${e.id}" data-owner="envp" ${p.excluded?.includes(e.id) ? 'checked' : ''}>잠시 빼기(고장·수리 중)</label>` : ''}</div>${av && WEIGHT_GEAR.includes(e.id) ? weightRange(p, e) : ''}</div></div>`
+  return `<div class="equipcard ${av ? 'on' : ''}"><div class=pic>${e.img}</div><div class=grow><b>${esc(e.name)}</b><p class=sub>${esc(e.purpose)}</p><p class=sub>${esc(e.nameEn)}${e.facility ? ' · 설치된 시설(맨몸 운동에도 씀)' : ''} · 주요 부위 ${e.areas.map(esc).join(', ')}</p><details><summary>사용법·주의${uses.length ? ` · 이 기구로 하는 종목 ${uses.length}개` : ''}</summary><p class=sub>${esc(e.howTo)}</p><p class=sub>⚠ ${esc(e.cautions)}</p><p class=sub>${uses.length ? esc(uses.join(', ')) : '아직 이 기구를 쓰는 종목이 없어 추천에는 쓰지 않아요. 환경 기록용으로 고를 수 있어요.'}</p></details><div class="row wrap"><label class=ask><input type=checkbox data-k="av_${e.id}" data-owner="envp" ${av ? 'checked' : ''}>사용 가능</label><label class=ask><input type=checkbox data-k="wa_${e.id}" data-owner="envp" ${wa ? 'checked' : ''}>쓰고 싶어요</label>${av ? `<label class=ask><input type=checkbox data-k="ex_${e.id}" data-owner="envp" ${p.excluded?.includes(e.id) ? 'checked' : ''}>잠시 빼기(고장·수리 중)</label>` : ''}</div>${av && WEIGHT_GEAR.includes(e.id) ? weightRange(p, e) : ''}</div></div>`
 }

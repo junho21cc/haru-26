@@ -83,3 +83,21 @@ test('장소 기타: 직접 적은 이름을 쓰고 20자까지, 기본 기구�
   assert.deepEqual(checkProfile(p), [])
   assert.deepEqual(checkProfile({ ...p, placeName: 'x'.repeat(21) }), ['장소 이름은 20자 이내로 적어 주세요.'])
 })
+
+test('기구 카탈로그: 분류·영어 이름·사용법·주의가 모두 있고, 시설은 맨몸 운동에도 쓴다', async () => {
+  const { EQUIPMENT, CATEGORIES, isFacility, defaultGear } = await import('../web/src/domain/equipment.js')
+  const { gearFor } = await import('../web/src/domain/exercises.js')
+  assert.ok(EQUIPMENT.length >= 29)
+  assert.equal(new Set(EQUIPMENT.map(e => e.id)).size, EQUIPMENT.length, 'id 겹침 없음')
+  for (const e of EQUIPMENT) {
+    assert.ok(CATEGORIES[e.category], e.id)
+    assert.ok(e.nameEn && e.howTo && e.cautions && e.img.startsWith('<svg'), e.id)
+    assert.equal(e.household, e.category === 'household', e.id)
+  }
+  assert.ok(isFacility('pullup_bar') && isFacility('dip_bar') && !isFacility('dumbbell'))
+  const hang = { required: [['pullup_bar']] }, lift = { required: [['dumbbell']] }
+  assert.deepEqual(gearFor(hang, ['pullup_bar'], 'bodyweight'), ['pullup_bar'], '맨몸 + 철봉')
+  assert.equal(gearFor(lift, ['dumbbell'], 'bodyweight'), null, '맨몸 모드에서 덤벨은 안 씀')
+  assert.ok(!defaultGear('gym').includes('chair'), '헬스장 기본에 집 물건은 없음')
+  assert.ok(defaultGear('gym').includes('rower'))
+})
