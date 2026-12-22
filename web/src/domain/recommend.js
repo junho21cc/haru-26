@@ -15,10 +15,17 @@ const FULL = ['squat', 'push', 'pull', 'hinge', 'core']
 // [패턴, 몇 번째 후보, 없어도 되는지]. 두 번째 밀기·당기기는 후보가 없으면 비워 둡니다.
 const UPPER = ['push', 'pull', ['push', 0, true], ['pull', 0, true], 'core']
 const LOWER = ['squat', 'hinge', ['squat', 0, true], ['hinge', 0, true], 'core']
+// Push/Pull/Legs. 네 번째 칸은 [패턴, 몇 번째, 없어도 됨, 부위]로 보조 종목을 상체·하체에서 고릅니다.
+const PUSH = ['push', ['push', 0, true], ['accessory', 0, true, 'upper'], 'core']
+const PULL = ['pull', ['pull', 0, true], ['core', 0, true]]
+const LEGS = ['squat', 'hinge', ['squat', 0, true], ['accessory', 0, true, 'lower']]
+
+/** 사용자가 고를 수 있는 분할. auto는 경험·요일로 정합니다(doc/recommendation.md 루틴 선택). */
+export const SPLITS = { auto: '알아서', full: '전신', upperLower: '상·하체 분할', ppl: '밀기·당기기·하체(PPL)' }
 
 /**
  * input = { age, health, goal, level(1|2), weekdays: [0..6], minutes, place, excluded: [], injuries: [],
- *           preferred: [], cardioMin, weeks, start, name?,
+ *           preferred: [종목 이름], split?: 'auto' | 'full' | 'upperLower' | 'ppl', cardioMin, weeks, start, name?,
  *           mode: 'bodyweight' | 'equipment' | 'mixed', available: [기구 id], wanted: [기구 id], env?: { id, name } }
  *   available이 없으면 예전 입력(gear: 가진 기구)과 장소로 만듭니다.
  * 결과 { status: 'ok', draft, reasons, warnings, shortages } | { status: 'blocked', reason, shortages? } | { status: 'incomplete', missing }
@@ -67,7 +74,13 @@ export function recommend(input) {
   else if (n <= 3) strength = n
   else if (n === 4) { strength = level >= 2 ? 4 : 3; if (level >= 2) split = 'upperLower' }
   else { strength = level >= 2 ? 4 : 3; if (level >= 2) split = 'upperLower' }
-  if (goal === 'fitness' && n >= 3) { strength = Math.min(strength, 2); split = 'full'; reasons.push('체력 향상이 목표라 유산소 일수를 먼저 채웠어요.') }
+  // 고른 분할 [제품 규칙]: 상·하체는 중급 이상 주 4일+, PPL은 중급 이상 주 3일+. 맞지 않으면 알아서 정한 분할을 쓰고 알려 줍니다.
+  const want = input.split || 'auto'
+  if (want === 'full' && n >= 2) { strength = Math.min(n, 3); split = 'full'; reasons.push('고른 대로 전신 루틴으로 짰어요.') }
+  else if (want === 'upperLower' && level >= 2 && n >= 4) { strength = 4; split = 'upperLower'; reasons.push('고른 대로 상·하체 분할로 짰어요.') }
+  else if (want === 'ppl' && level >= 2 && n >= 3) { strength = n >= 6 ? 6 : 3; split = 'ppl'; reasons.push(`고른 대로 밀기·당기기·하체(PPL)로 짰어요${n >= 6 ? '(주 6일, 두 바퀴)' : ''}.`) }
+  else if (want !== 'auto') warnings.push(`${{ full: '전신은', upperLower: '상·하체 분할은', ppl: '밀기·당기기·하체(PPL)는' }[want] || '고른 분할은'} ${want === 'full' ? '주 2일 이상' : want === 'ppl' ? '6개월 이상 운동했고 주 3일 이상' : '6개월 이상 운동했고 주 4일 이상'}일 때 써요. 대신 알맞은 분할로 짰어요.`)
+  if (goal === 'fitness' && n >= 3 && want === 'auto') { strength = Math.min(strength, 2); split = 'full'; reasons.push('체력 향상이 목표라 유산소 일수를 먼저 채웠어요.') }
   if (!strengthPool.length) { strength = 0; warnings.push('조건에 맞는 근력 종목이 없어 유산소만 추천해요.'); shortages.push(explain('strength', cond)) }
 
   // 2. 근력일 배치: 전신 근력일은 연속으로 놓지 않습니다(일요일→월요일 포함).
@@ -79,7 +92,10 @@ export function recommend(input) {
   const pick = patterns => fill(patterns, strengthPool, rank)
   const templates = split === 'full'
     ? [{ title: '전신 A', ...pick(FULL) }, { title: '전신 B', ...pick(FULL.map(p => [p, 1])) }]
-    : [{ title: '상체', ...pick(UPPER) }, { title: '하체', ...pick(LOWER) }]
+    : split === 'ppl' ? [{ title: '밀기', ...pick(PUSH) }, { title: '당기기', ...pick(PULL) }, { title: '하체', ...pick(LEGS) }]
+      : [{ title: '상체', ...pick(UPPER) }, { title: '하체', ...pick(LOWER) }]
+  const liked = (input.preferred || []).filter(name => templates.some(t => t.items.some(e => e.name === name)))
+  if (liked.length) reasons.push(`좋아하는 운동(${liked.join(', ')})을 먼저 넣었어요.`)
   if (strength) for (const t of templates) for (const m of t.missing) {
     warnings.push(`${t.title}: ${PATTERNS[m]} 종목을 조건에 맞게 찾지 못해 비워 두었어요.`)
     if (!shortages.some(x => x.pattern === m)) shortages.push(explain(m, cond))
@@ -117,7 +133,8 @@ export function recommend(input) {
 
 /** 근력일을 고릅니다. 전신은 이웃한 날을 피하고, 상·하체는 같은 부위가 연달아 오지 않게 번갈아 둡니다. */
 function placeStrength(days, count, split) {
-  if (split === 'upperLower') return days.slice(0, count)
+  // 분할 루틴은 날마다 쓰는 근육이 달라 이어서 놓아도 됩니다.
+  if (split === 'upperLower' || split === 'ppl') return days.slice(0, count)
   const out = []
   const near = (a, b) => Math.abs(a - b) === 1 || Math.abs(a - b) === 6
   // 가능한 한 고르게: 앞에서부터 이웃하지 않는 날을 고릅니다. 두 시작점 중 더 많이 고른 쪽을 씁니다.
@@ -137,8 +154,8 @@ function placeStrength(days, count, split) {
 function fill(patterns, pool, rank) {
   const items = [], missing = []
   for (const p of patterns) {
-    const [pattern, nth, optional] = Array.isArray(p) ? p : [p, 0, false]
-    const cands = rank(pool.filter(e => e.pattern === pattern && !items.includes(e)))
+    const [pattern, nth, optional, region] = Array.isArray(p) ? p : [p, 0, false]
+    const cands = rank(pool.filter(e => e.pattern === pattern && (!region || e.region === region) && !items.includes(e)))
     const e = cands[Math.min(nth, cands.length - 1)]
     if (e) items.push(e)
     else if (!optional && !missing.includes(pattern)) missing.push(pattern)
