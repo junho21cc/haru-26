@@ -7,6 +7,7 @@
 //   gear      칸마다 기본 기구(맨몸이면 ['none']). 증량 단위 계산에 씁니다.
 //   level     1 초급부터 · 2 중급부터
 //   areas     부담이 가는 부위. 부상 부위와 겹치면 빼고 추천
+//   primary, secondary  주로 쓰는 근육과 함께 쓰는 근육(MUSCLES 키). 부위별 분할과 운동 화면 안내에 씁니다. 유산소는 비워 둡니다.
 import { P } from '../data/plan-2027.js'
 import { isHousehold } from './equipment.js'
 
@@ -55,11 +56,47 @@ const META = {
   '덤벨 원암 로우': ['pull', 'upper', [['dumbbell'], ['bench', 'chair']], 1, ['back'], '8~12회'],
 }
 
+/** 근육 이름. 운동 해부학의 일반적인 분류를 쉬운 말로 씁니다. */
+export const MUSCLES = { chest: '가슴', back: '등', shoulders: '어깨', biceps: '이두(팔 앞)', triceps: '삼두(팔 뒤)', quads: '허벅지 앞', hamstrings: '허벅지 뒤', glutes: '엉덩이', calves: '종아리', core: '몸통' }
+
+// 이름 → [주로 쓰는 근육, 함께 쓰는 근육]
+const MUSCLE_MAP = {
+  '레그프레스': [['quads', 'glutes'], ['hamstrings']],
+  '체스트프레스': [['chest'], ['triceps', 'shoulders']],
+  '시티드 케이블 로우': [['back'], ['biceps', 'shoulders']],
+  '레그컬': [['hamstrings'], ['calves']],
+  '데드버그': [['core'], []],
+  '벤치 스쿼트': [['quads', 'glutes'], ['hamstrings', 'core']],
+  '인클라인 체스트프레스': [['chest'], ['shoulders', 'triceps']],
+  '랫풀다운': [['back'], ['biceps']],
+  '글루트 브리지': [['glutes'], ['hamstrings', 'core']],
+  '버드독': [['core'], ['glutes']],
+  '고블릿 스쿼트': [['quads', 'glutes'], ['core', 'hamstrings']],
+  '힙쓰러스트': [['glutes'], ['hamstrings']],
+  '케틀벨 데드리프트': [['glutes', 'hamstrings'], ['back', 'core']],
+  '덤벨 레터럴 레이즈': [['shoulders'], []],
+  '스탠딩 카프 레이즈': [['calves'], []],
+  '벽 힙힌지': [['hamstrings', 'glutes'], ['back']],
+  '리버스 펙덱': [['shoulders'], ['back']],
+  '덤벨 컬': [['biceps'], []],
+  '케이블 푸시다운': [['triceps'], []],
+  '팔로프 프레스': [['core'], []],
+  '머신 숄더프레스': [['shoulders'], ['triceps']],
+  '의자 스쿼트': [['quads', 'glutes'], ['hamstrings']],
+  '벽 푸시업': [['chest'], ['triceps', 'shoulders']],
+  '밴드 로우': [['back'], ['biceps']],
+  '덤벨 원암 로우': [['back'], ['biceps']],
+}
+
 export const EXERCISES = GUIDES.map(g => {
   const [pattern, region, required, level, areas, reps, small = false, optional = []] = META[g[0]]
   const gear = required.length ? required.map(slot => slot[0]) : ['none']
-  return { name: g[0], pattern, region, required, optional, gear, level, areas, reps, small, guide: g }
+  const [primary, secondary] = MUSCLE_MAP[g[0]] || [[], []]
+  return { name: g[0], pattern, region, required, optional, gear, level, areas, reps, small, primary, secondary, guide: g }
 })
+
+/** "주로 쓰는 근육 가슴 · 함께 쓰는 근육 삼두(팔 뒤), 어깨". 근육 정보가 없으면 빈 문자열 */
+export const muscleText = e => !e?.primary?.length ? '' : `주로 쓰는 근육 ${e.primary.map(m => MUSCLES[m]).join(', ')}${e.secondary.length ? ` · 함께 쓰는 근육 ${e.secondary.map(m => MUSCLES[m]).join(', ')}` : ''}`
 
 export const byName = name => EXERCISES.find(e => e.name === name)
 

@@ -54,3 +54,31 @@ test('알아서는 예전과 같고, 좋아하는 운동을 먼저 넣고 이유
   assert.ok(liked.draft.pattern.some(s => s.items.some(i => i.name === pick)))
   assert.ok(liked.reasons.some(t => t.includes(`좋아하는 운동(${pick})`)))
 })
+
+test('근육 정보: 유산소를 뺀 모든 종목에 주로 쓰는 근육이 있고, 이름이 있는 근육만 쓴다', async () => {
+  const { EXERCISES, MUSCLES, muscleText } = await import('../web/src/domain/exercises.js')
+  for (const e of EXERCISES) {
+    if (e.pattern === 'cardio') { assert.deepEqual(e.primary, [], e.name); continue }
+    assert.ok(e.primary.length, e.name)
+    for (const m of [...e.primary, ...e.secondary]) assert.ok(MUSCLES[m], `${e.name}: ${m}`)
+    assert.ok(!e.secondary.some(m => e.primary.includes(m)), `${e.name}: 주·보조 겹침`)
+  }
+  assert.equal(muscleText(byName('체스트프레스')), '주로 쓰는 근육 가슴 · 함께 쓰는 근육 삼두(팔 뒤), 어깨')
+  assert.equal(muscleText(byName('평지 걷기')), '')
+})
+
+test('부위별 4분할: 중급 주 4일+, 날마다 그 부위를 주로 쓰는 종목, 부위마다 주 1회라는 경고', () => {
+  const r = recommend(base({ split: 'body' }))
+  assert.deepEqual(slots(r).map(s => s.title), ['가슴·삼두', '등·이두', '하체', '어깨·몸통'])
+  const prim = s => s.items.map(i => byName(i.name).primary).flat()
+  const [chest, back, legs, sh] = slots(r)
+  assert.ok(prim(chest).includes('chest') && prim(chest).includes('triceps'), prim(chest).join())
+  assert.ok(prim(back).includes('back') && prim(back).includes('biceps'), prim(back).join())
+  assert.ok(prim(legs).includes('quads') && prim(legs).includes('hamstrings'), prim(legs).join())
+  assert.ok(prim(sh).includes('shoulders') && prim(sh).includes('core'), prim(sh).join())
+  assert.ok(!prim(chest).some(m => ['back', 'quads', 'hamstrings'].includes(m)))
+  assert.ok(r.warnings.some(t => t.includes('부위마다 주 1회')))
+  const few = recommend(base({ split: 'body', weekdays: [0, 2, 4] }))
+  assert.ok(few.warnings.some(t => t.includes('부위별 4분할은')))
+  assert.ok(!slots(few).some(s => s.title === '가슴·삼두'))
+})
