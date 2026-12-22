@@ -2,6 +2,22 @@
 // form은 비밀번호 관리자가 알아보게 하려고 씁니다. 제출은 main.js가 막고 fetch로 보냅니다(CSP form-action 'none').
 import { S } from '../state.js'
 
+/**
+ * 동의 문구. 서버가 알려 준 보관 위치(S.server.location)에 맞춥니다(결정 D14).
+ *  local: 운영자 PC의 우분투 서버(국내)  neon: Neon(싱가포르)·Cloudflare(보류 중인 배포)
+ * 두 번째 항목의 저장 이름은 예전 그대로 overseas입니다.
+ */
+export const CONSENTS = {
+  health: '건강정보(체중·체성분·운동·식단·통증 기록)를 서버에 보관하는 데 동의해요. 개인정보 보호법의 민감정보예요.',
+  place: {
+    local: '기록이 이 서비스 운영자의 PC 안 우분투 서버(국내)에 보관되는 데 동의해요. 외부 클라우드나 국외로 보내지 않아요.',
+    neon: '기록이 Neon(싱가포르)의 데이터베이스와 Cloudflare를 거쳐 국외에서 처리되는 데 동의해요.',
+  },
+}
+export const placeText = () => CONSENTS.place[S.server.location === 'neon' ? 'neon' : 'local']
+export const consentBoxes = (c = {}, v = null) => `<label class=ask><input type=checkbox id=consent-health ${v && c.health?.version === v ? 'checked' : ''}>${CONSENTS.health}</label>
+<label class=ask><input type=checkbox id=consent-overseas ${v && c.overseas?.version === v ? 'checked' : ''}>${placeText()}</label>`
+
 const LOGO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5h11M6.5 17.5h11M3 9v6M21 9v6M6 6v12M18 6v12"/></svg>'
 
 export function gate() {
@@ -18,8 +34,7 @@ export function gate() {
 ${up ? `<small>10자 이상. 아이디를 넣지 마세요.</small>
 <label class=field>비밀번호 확인<input id=auth-pw2 type=password autocomplete=new-password maxlength=72 required></label>
 <label class=field>초대 코드<input id=auth-code autocomplete=off autocapitalize=none spellcheck=false required></label>
-<label class=ask><input type=checkbox id=consent-health>건강정보(체중·체성분·운동·식단·통증 기록)를 서버에 보관하는 데 동의해요. 개인정보 보호법의 민감정보예요.</label>
-<label class=ask><input type=checkbox id=consent-overseas>기록이 Neon(싱가포르)의 데이터베이스와 Cloudflare를 거쳐 국외에서 처리되는 데 동의해요.</label>
+${consentBoxes()}
 <p class=sub>동의는 내 정보 화면에서 언제든 철회할 수 있어요. 철회하면 서버로 더 보내지 않아요.</p>` : ''}
 <p id=auth-error class=sub role=alert></p>
 <button class="primary wide" type=submit>${up ? '가입하고 시작' : '로그인'}</button>

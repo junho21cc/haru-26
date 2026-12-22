@@ -45,7 +45,7 @@ export const S = {
   period: 'month', custom: {}, timerEnd: 0,
   // 서버 동기화: available(이 주소에 API가 있는지, 확인 전 null), me(로그인 정보), status, lastSync
   // offline(서버에 연결하지 못함), auth.mode(가입·로그인 화면: login | signup)
-  server: { available: null, offline: false, me: null, status: '', lastSync: '' },
+  server: { available: null, offline: false, me: null, location: null, status: '', lastSync: '' },
   auth: { mode: 'login' },
   syncState: null,
   // 선택한 날짜에서 계산하는 값

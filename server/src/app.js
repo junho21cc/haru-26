@@ -6,7 +6,11 @@ import { signup, login, checkPassword, changePassword, passwordProblem, createSe
 import { push, changes, MAX_OPS } from './sync.js'
 import { searchPublic, MAP_VERIFIED } from './foods.js'
 
-export const CONSENT_VERSION = '2026-12-17'
+// 동의 문구 버전. 보관 위치마다 문구가 달라 버전도 따로 둡니다(결정 D14).
+//   local: 운영자 PC의 우분투 VM·로컬 PostgreSQL(국내)  neon: Neon(싱가포르)·Cloudflare(보류)
+// 문구를 바꾸면 그 위치의 버전을 올립니다. 그러면 사용자는 다시 동의해야 동기화됩니다.
+export const CONSENT_VERSIONS = { local: '2026-12-22', neon: '2026-12-17' }
+export const locationOf = config => (config.location === 'local' ? 'local' : 'neon')
 const MAX_BODY = 256 * 1024
 const SIGNUP_CODE_MIN = 12
 
@@ -30,10 +34,10 @@ async function consents(db, userId) {
   const rows = await db.tx(userId, q => q('SELECT kind, version, granted_at FROM consents WHERE user_id = $1 AND revoked_at IS NULL', [userId]))
   return Object.fromEntries(rows.map(r => [r.kind, { version: r.version, at: new Date(r.granted_at).toISOString() }]))
 }
-const grant = (db, userId, kind) => db.tx(userId, q => q(`INSERT INTO consents (user_id, kind, version) VALUES ($1, $2, $3)
-  ON CONFLICT (user_id, kind) DO UPDATE SET version = EXCLUDED.version, granted_at = now(), revoked_at = NULL`, [userId, kind, CONSENT_VERSION]))
-/** 건강정보 서버 저장과 국외(싱가포르) 보관 동의가 모두 있어야 동기화합니다. (security.md 7절) */
-const canSync = c => c.health?.version === CONSENT_VERSION && c.overseas?.version === CONSENT_VERSION
+const grant = (db, userId, kind, version) => db.tx(userId, q => q(`INSERT INTO consents (user_id, kind, version) VALUES ($1, $2, $3)
+  ON CONFLICT (user_id, kind) DO UPDATE SET version = EXCLUDED.version, granted_at = now(), revoked_at = NULL`, [userId, kind, version]))
+/** 건강정보 서버 저장과 보관 위치(overseas 칸: 이름은 예전 그대로) 동의가 지금 버전으로 모두 있어야 동기화합니다. (security.md 7절) */
+const canSync = (c, version) => c.health?.version === version && c.overseas?.version === version
 
 const SIGNUP_ERRORS = {
   limit: [429, 'TOO_MANY', '시도가 너무 많아요. 잠시 뒤 다시 해 주세요.'],
@@ -51,7 +55,8 @@ const FOOD_ERRORS = {
 
 export function createApp({ db, config, now = () => Date.now(), fetchImpl = globalThis.fetch }) {
   const searches = new Map() // 사용자별 1분 검색 수(메모리). 공공 API 호출 한도 보호
-  const me = async (userId, username) => ({ id: userId, username, consents: await consents(db, userId), consentVersion: CONSENT_VERSION })
+  const location = locationOf(config), version = CONSENT_VERSIONS[location]
+  const me = async (userId, username) => ({ id: userId, username, consents: await consents(db, userId), consentVersion: version, location })
   const signedIn = async (userId, username) => json(await me(userId, username), 200, { 'Set-Cookie': setCookie(SESSION_COOKIE, await createSession(db, userId, now()), SESSION_DAYS * 86400) })
 
   return async function handle(req) {
@@ -69,8 +74,8 @@ export function createApp({ db, config, now = () => Date.now(), fetchImpl = glob
         const r = await signup(db, b, config.signupCode, ip)
         if (r.error === 'password') return fail(400, 'PASSWORD_INVALID', r.message)
         if (r.error) return fail(...SIGNUP_ERRORS[r.error])
-        await grant(db, r.userId, 'health')
-        await grant(db, r.userId, 'overseas')
+        await grant(db, r.userId, 'health', version)
+        await grant(db, r.userId, 'overseas', version)
         return signedIn(r.userId, r.username)
       }
       if (path === '/auth/login' && method === 'POST') {
@@ -81,7 +86,8 @@ export function createApp({ db, config, now = () => Date.now(), fetchImpl = glob
       }
 
       const session = await readSession(db, req)
-      if (!session) return fail(401, 'LOGIN_REQUIRED', '로그인이 필요해요.')
+      // 가입 화면이 보관 위치에 맞는 동의 문구를 보이도록 위치를 함께 알려 줍니다.
+      if (!session) return json({ error: { code: 'LOGIN_REQUIRED', message: '로그인이 필요해요.' }, location }, 401)
       const { userId } = session
 
       if (path === '/auth/logout' && method === 'POST') {
@@ -101,12 +107,12 @@ export function createApp({ db, config, now = () => Date.now(), fetchImpl = glob
         const b = await body(req)
         if (!b.value || !['health', 'overseas'].includes(b.value.kind) || typeof b.value.granted !== 'boolean') return fail(400, 'VALIDATION_FAILED', '입력값을 확인해 주세요.')
         const { kind, granted } = b.value
-        if (granted) await grant(db, userId, kind)
+        if (granted) await grant(db, userId, kind, version)
         else await db.tx(userId, q => q('UPDATE consents SET revoked_at = now() WHERE user_id = $1 AND kind = $2', [userId, kind]))
         return json({ consents: await consents(db, userId) })
       }
       if (path === '/sync/push' && method === 'POST') {
-        if (!canSync(await consents(db, userId))) return fail(403, 'CONSENT_REQUIRED', '서버 저장 동의가 필요해요.')
+        if (!canSync(await consents(db, userId), version)) return fail(403, 'CONSENT_REQUIRED', '서버 저장 동의가 필요해요.')
         const b = await body(req)
         if (b.tooLarge) return fail(413, 'TOO_LARGE', '한 번에 보내는 양이 너무 커요.')
         const ops = b.value?.operations

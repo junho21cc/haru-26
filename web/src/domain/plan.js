@@ -168,7 +168,8 @@ export const editable = (date, today, records) => date >= today && !hasWorkoutRe
 /**
  * 바꾸기 목록을 적용한 새 버전. 바뀐 첫날부터 시작합니다.
  * 바꾸기 = { op: 'rest', date } | { op: 'swap', date, other } | { op: 'replace', date, index, name }
- *        | { op: 'replaceAll', date, from, name }  그날부터 계획에 있는 from 종목을 모두 name으로
+ *        | { op: 'replaceAll', date, from, name, until? }  그날부터(until이 있으면 그날까지) 계획에 있는 from 종목을 모두 name으로.
+ *          until 뒤의 날은 원래 계획 그대로라, 기간이 끝나면 원래 종목으로 돌아옵니다.
  * scope 'after'면 rest·replace를 그날 이후 같은 요일 전체에 적용합니다. 기록한 날과 지난 날은 건너뜁니다.
  */
 export function applyEdits(versions, edits, { today, records, at = today }) {
@@ -177,7 +178,7 @@ export function applyEdits(versions, edits, { today, records, at = today }) {
   const touched = new Set()
   const lock = d => { if (!editable(d, today, records)) throw new Error('locked:' + d) }
   for (const e of edits) {
-    const targets = e.op === 'replaceAll' ? dates.filter(d => d >= e.date && editable(d, today, records))
+    const targets = e.op === 'replaceAll' ? dates.filter(d => d >= e.date && (!e.until || d <= e.until) && editable(d, today, records))
       : e.op !== 'swap' && e.scope === 'after'
         ? dates.filter(d => d >= e.date && weekday(d) === weekday(e.date) && editable(d, today, records)) : [e.date]
     if (e.op === 'swap') { lock(e.date); lock(e.other) } else if (e.scope !== 'after' && e.op !== 'replaceAll') lock(e.date)
@@ -218,12 +219,17 @@ export const planVersion = (versions, draft, at, source) =>
 /** 종목 j에 세트 값이나 완료가 기록됐는지. 기록이 있으면 그 종목은 바꾸지 않습니다. */
 export const itemHasRecord = (entry, j) => Object.entries(entry || {}).some(([k, v]) => new RegExp(`^(w|r|c)${j}\\d+$`).test(k) && v !== '' && v !== false)
 
-/** 그날 기록의 swap{j}를 반영한 하루. 바뀐 종목에는 원래 이름(orig)을 남깁니다. */
+/**
+ * 그날 기록의 swap{j}(오늘만 바꾼 종목)와 sets{j}(시간이 없어 오늘만 줄인 세트 수)를 반영한 하루.
+ * 바뀐 종목에는 원래 이름(orig), 줄인 세트에는 원래 세트 수(fullSets)를 남깁니다.
+ */
 export function effective(day, entry) {
-  if (!day || !entry || !day.items.some((_, j) => entry['swap' + j])) return day
+  if (!day || !entry || !day.items.some((_, j) => entry['swap' + j] || entry['sets' + j])) return day
   return { ...day, items: day.items.map((it, j) => {
-    const to = entry['swap' + j]
-    return to && to !== it.name ? { ...it, name: to, reps: byName(to)?.reps || it.reps, orig: it.name } : it
+    const to = entry['swap' + j], n = Math.floor(Number(entry['sets' + j]))
+    let out = to && to !== it.name ? { ...it, name: to, reps: byName(to)?.reps || it.reps, orig: it.name } : it
+    if (n >= 1 && n < it.sets) out = { ...out, sets: n, fullSets: it.sets }
+    return out
   }) }
 }
 

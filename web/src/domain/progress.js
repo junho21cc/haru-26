@@ -44,8 +44,9 @@ const totalReps = s => s.sets.reduce((n, x) => n + x.reps, 0)
 /**
  * 제안 하나. 없으면 null(유지).
  * { rule, action: 'stop' | 'restart' | 'deload-sets' | 'lower' | 'raise' | 'reps', from, to, text, basedOn }
+ * maxKg: 그날 환경에 적은 기구 최대 중량. 올린 무게가 이보다 크면 증량 대신 반복을 늘리도록 제안합니다.
  */
-export function suggest(name, history, today) {
+export function suggest(name, history, today, { maxKg = null } = {}) {
   const [a, b] = history
   if (!a) return null
   const meta = byName(name)
@@ -55,7 +56,8 @@ export function suggest(name, history, today) {
 
   if (a.pain) return { ...base, rule: 1, action: 'stop', text: `${name}에서 통증을 기록했어요. 증량하지 말고 대체 운동이나 휴식을 고르세요. 통증이 계속되면 전문가와 상담하세요.` }
   if (daysBetween(a.date, today) >= 14) {
-    const to = kg ? Math.round(kg * 0.9 / (step || 0.5)) * (step || 0.5) : 0
+    let to = kg ? Math.round(kg * 0.9 / (step || 0.5)) * (step || 0.5) : 0
+    if (maxKg != null && to > maxKg) to = maxKg
     return { ...base, rule: 2, action: 'restart', from: kg, to, text: `마지막 기록이 ${daysBetween(a.date, today)}일 전이에요. ${kg ? `${kg}kg의 약 90%인 ${to}kg, ` : ''}세트를 하나 줄여 다시 시작하세요.` }
   }
   if (!b || !a.reps) return null
@@ -69,6 +71,9 @@ export function suggest(name, history, today) {
   }
   const full = s => s.sets.length >= s.planned && s.sets.slice(0, s.planned).every(x => x.reps >= hi)
   if (full(a) && full(b) && !b.pain) {
+    if (kg > 0 && step && step / kg <= 0.1 && maxKg != null && kg + step > maxKg) {
+      return { ...base, rule: 5, action: 'reps', from: hi, to: hi + 2, cap: maxKg, text: `최근 두 번 모두 ${a.planned}세트를 ${hi}회 이상 마쳤어요. 운동 환경의 최대 중량이 ${maxKg}kg이라 무게 대신 목표 반복을 ${hi + 2}회까지 늘려 보세요.` }
+    }
     if (kg > 0 && step && step / kg <= 0.1) {
       return { ...base, rule: 5, action: 'raise', from: kg, to: kg + step, text: `${name} ${kg} → ${kg + step}kg. 최근 두 번 모두 ${a.planned}세트를 ${hi}회 이상 마쳤고 통증 기록이 없어요.` }
     }

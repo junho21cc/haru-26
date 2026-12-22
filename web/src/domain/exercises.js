@@ -74,6 +74,9 @@ export const isBodyweight = e => !e.required.length
  * 필수 기구를 채우는 방법. 칸마다 사용 가능한 첫 기구를 고릅니다. 하나라도 못 채우면 null.
  * mode 'bodyweight'면 집에 흔한 물건(의자 등)만, 'equipment'면 실제 운동기구를 하나 이상 써야 합니다.
  */
+/** 환경에 없어 채우지 못한 칸. 칸마다 필요한 기구 id(그중 하나만 있으면 됨). 다 있으면 빈 목록 */
+export const missingGear = (e, available) => (e?.required || []).filter(slot => !slot.some(id => available.includes(id)))
+
 export function gearFor(e, available, mode = 'mixed') {
   const pick = []
   for (const slot of e.required) {

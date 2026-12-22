@@ -16,7 +16,7 @@ const pg = new PGlite({ extensions: { pgcrypto } })
 // db/*.sql을 이름 순서대로 모두 적용합니다(db/migrate.js와 같은 순서).
 const dbDir = new URL('../db/', import.meta.url)
 for (const name of readdirSync(dbDir).filter(f => f.endsWith('.sql')).sort()) await pg.exec(readFileSync(new URL(name, dbDir), 'utf8'))
-const config = { origin, signupCode: 'dev-invite-code' }
+const config = { origin, signupCode: 'dev-invite-code', location: 'local' }
 const app = createApp({ db: pgliteDb(pg), config })
 createServer(nodeHandler({ app, webDir: fileURLToPath(new URL('../web/', import.meta.url)), origin, cache: 'no-store' }))
   .listen(port, () => console.log(`하루씩 개발 서버 ${origin}  (초대 코드: ${config.signupCode})`))

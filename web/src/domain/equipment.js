@@ -58,7 +58,39 @@ export function defaultGear(place) {
 let seq = 0
 /** 새 운동 환경 프로필 */
 export function newProfile({ name, place = 'home', mode = 'mixed', minutes = '' } = {}, at = Date.now()) {
-  return { id: 'env-' + at.toString(36) + (seq++).toString(36), name: name || PLACES[place] || '내 환경', place, mode, minutes: String(minutes || ''), available: defaultGear(place), wanted: [] }
+  return { id: newId(at), name: name || PLACES[place] || '내 환경', place, mode, minutes: String(minutes || ''), available: defaultGear(place), wanted: [], excluded: [], weights: {}, note: '' }
+}
+const newId = at => 'env-' + at.toString(36) + (seq++).toString(36)
+
+/** 무게를 정할 수 있는 기구(중량 범위를 적을 수 있음) */
+export const WEIGHT_GEAR = ['dumbbell', 'kettlebell', 'cable', 'lat_pulldown', 'leg_press', 'leg_curl', 'chest_press', 'shoulder_press', 'pec_deck']
+export const MAX_KG = 500
+export const MAX_NOTE = 200
+
+/** 지금 쓸 수 있는 기구: 사용 가능한 기구에서 잠시 뺀 기구(고장·수리 중 등)를 뺍니다. */
+export const usableGear = p => (p?.available || []).filter(id => !(p.excluded || []).includes(id))
+
+/**
+ * 종목이 쓰는 기구의 최대 중량(kg). 환경에 적지 않았으면 null.
+ * gear는 종목의 칸별 기본 기구(exercises.js). 칸이 여럿이면 가장 작은 최대값을 씁니다.
+ */
+export function maxKgFor(gear = [], p) {
+  const caps = gear.map(id => +p?.weights?.[id]?.max).filter(n => n > 0)
+  return caps.length ? Math.min(...caps) : null
+}
+
+/** 프로필 복사. 이름 뒤에 "복사본"을 붙이고 겹치면 숫자를 더합니다. 원본은 그대로입니다. */
+export function copyProfile(p, others = [], at = Date.now()) {
+  const base = (p.name || '내 환경').slice(0, 15) + ' 복사본'
+  let name = base, n = 2
+  while (others.some(o => o.name === name)) name = `${base} ${n++}`
+  return { ...p, id: newId(at), name, available: [...(p.available || [])], wanted: [...(p.wanted || [])], excluded: [...(p.excluded || [])], weights: JSON.parse(JSON.stringify(p.weights || {})) }
+}
+
+/** 그날 쓸 환경: 하루 기록에 고른 환경(envToday)이 있으면 그것, 없으면 지금 쓰는 환경 */
+export function envFor(meta, entry) {
+  const { profiles, active } = profilesOf(meta)
+  return profiles.find(p => p.id === entry?.envToday) || active
 }
 
 /**
@@ -93,6 +125,12 @@ export function checkProfile(p, others = []) {
   if (others.some(o => o.id !== p.id && (o.name || '').trim() === name)) errors.push('같은 이름의 환경이 있어요.')
   if (!PLACES[p.place]) errors.push('장소를 골라 주세요.')
   if (!MODES[p.mode]) errors.push('운동 방식을 골라 주세요.')
-  if (p.mode === 'equipment' && !p.available.some(id => !isHousehold(id))) errors.push('기구 운동만 하려면 사용할 수 있는 기구를 하나 이상 골라 주세요.')
+  if (p.mode === 'equipment' && !usableGear(p).some(id => !isHousehold(id))) errors.push('기구 운동만 하려면 사용할 수 있는 기구를 하나 이상 골라 주세요.')
+  for (const [id, w] of Object.entries(p.weights || {})) {
+    const lo = w.min === '' || w.min == null ? null : +w.min, hi = w.max === '' || w.max == null ? null : +w.max
+    if ([lo, hi].some(n => n != null && !(n >= 0 && n <= MAX_KG))) errors.push(`${equipName(id)} 중량은 0~${MAX_KG}kg으로 적어 주세요.`)
+    else if (lo != null && hi != null && lo > hi) errors.push(`${equipName(id)} 최소 중량이 최대보다 커요.`)
+  }
+  if ((p.note || '').length > MAX_NOTE) errors.push(`메모는 ${MAX_NOTE}자 이내로 적어 주세요.`)
   return errors
 }

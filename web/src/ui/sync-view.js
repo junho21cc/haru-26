@@ -1,6 +1,7 @@
 // 내 정보 화면 아래의 기기 동기화 카드. 상태는 S.server(서버 확인 결과)와 S.syncState(기기의 동기화 상태)
 import { S } from '../state.js'
 import { esc } from './html.js'
+import { consentBoxes } from './auth-view.js'
 
 const LABELS = { kg: '체중', fat: '체지방률', muscle: '골격근량', waist: '허리둘레', sleep: '수면', fatigue: '피로도', mood: '컨디션', pain: '통증', min: '운동 시간',
   cardio: '유산소', status: '운동 상태', foods: '먹은 음식', water: '물', note: '운동 메모', dayNote: '하루 메모', targets: '목표', profile: '내 정보', goal: '목표 설정', list: '운동 계획',
@@ -28,8 +29,7 @@ export function syncCard() {
   const c = sv.me.consents || {}, v = sv.me.consentVersion
   if (c.health?.version !== v || c.overseas?.version !== v) {
     return `<h2 id=sync>기기 동기화</h2><div class=card><p><b>${esc(sv.me.username)}</b>로 로그인했어요. 서버에 보관하려면 두 가지 동의가 필요해요.</p>
-<label class=ask><input type=checkbox id=consent-health ${c.health?.version === v ? 'checked' : ''}>건강정보(체중·체성분·운동·식단·통증 기록)를 서버에 보관하는 데 동의해요. 개인정보 보호법의 민감정보예요.</label>
-<label class=ask><input type=checkbox id=consent-overseas ${c.overseas?.version === v ? 'checked' : ''}>기록이 Neon(싱가포르)의 데이터베이스와 Cloudflare를 거쳐 국외에서 처리되는 데 동의해요.</label>
+${consentBoxes(c, v)}${c.health || c.overseas ? '<p class=sub>동의 문구가 바뀌어 다시 동의를 받아요.</p>' : ''}
 <p class=sub>동의하지 않아도 이 기기에서는 계속 쓸 수 있어요. 철회하면 서버로 더 보내지 않아요. 서버의 기록을 지우려면 계정을 삭제하세요.</p>
 <button class="primary wide" data-action="sync-consent">동의하고 동기화 시작</button><button class="soft wide" data-action="sync-logout">로그아웃</button></div>`
   }
@@ -38,5 +38,5 @@ export function syncCard() {
   return `<h2 id=sync>기기 동기화</h2><div class=card><div class=row><b>${esc(sv.me.username)}</b><span class=tag>${STATUS[sv.status] || '대기'}</span></div>${waiting ? `<p class=sub>보낼 기록 ${waiting}개</p>` : ''}${sv.lastSync ? `<p class=sub>마지막 동기화 ${esc(sv.lastSync)}</p>` : ''}<button class="soft wide" data-action="sync-now">지금 동기화</button>
 <details><summary>내 서버 데이터</summary><a class="soft wide" href="/api/v1/export" download="haru-server.json">서버 데이터 내려받기</a><button class="soft wide" data-action="sync-revoke">동의 철회(서버로 보내기 멈춤)</button><button class="soft wide" data-action="sync-logout">로그아웃</button></details>
 <details><summary>비밀번호 변경</summary><label class=field>지금 비밀번호<input id=pw-current type=password autocomplete=current-password maxlength=72></label><label class=field>새 비밀번호(10자 이상)<input id=pw-next type=password autocomplete=new-password maxlength=72></label><button class="soft wide" data-action="pw-change">비밀번호 바꾸기</button><p class=sub>바꾸면 다른 기기는 로그아웃돼요.</p></details>
-<details><summary>계정 삭제</summary><label class=field>본인 확인용 비밀번호<input id=delete-pw type=password autocomplete=current-password maxlength=72></label><button class="soft wide" data-action="sync-delete">계정과 서버 기록 삭제</button><p class=sub>서버 기록은 바로 지워지고, Neon 복원 기간(최대 6시간) 뒤에는 되살릴 수 없어요. 이 기기의 기록을 지울지는 따로 물어요.</p></details></div>${conflicts}`
+<details><summary>계정 삭제</summary><label class=field>본인 확인용 비밀번호<input id=delete-pw type=password autocomplete=current-password maxlength=72></label><button class="soft wide" data-action="sync-delete">계정과 서버 기록 삭제</button><p class=sub>${sv.location === 'neon' ? '서버 기록은 바로 지워지고, Neon 복원 기간(최대 6시간) 뒤에는 되살릴 수 없어요.' : '서버 기록은 바로 지워져요. 다만 서버의 자동 백업(최대 14일 보관)에는 그 기간 동안 남아 있다가 사라져요.'} 이 기기의 기록을 지울지는 따로 물어요.</p></details></div>${conflicts}`
 }
