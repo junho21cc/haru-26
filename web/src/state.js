@@ -40,6 +40,10 @@ export const S = {
   recipeFood: null,  // 레시피에 넣을 재료 식품 키
   publicFoods: null,  // 공공 DB 검색 { q, status, items, verified, stale, message }
   txnDraft: null,  // 생활비 입력 초안 (domain/ledger.js emptyDraft)
+  receipts: new Set(), // 이 기기에 영수증 사진이 있는 거래 키 (storage/files.js, 동기화하지 않음)
+  receiptsOk: false,   // 영수증 저장소를 열 수 있는지
+  receiptView: null,   // 펼친 영수증 { key, url, at }
+  scan: false,         // 바코드 찍는 중
   txnEdit: null,   // 고치는 거래 키
   // 통계 기간, 휴식 타이머
   period: 'month', custom: {}, timerEnd: 0,

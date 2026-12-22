@@ -3,6 +3,8 @@ import { S, dates, select, mon, setPlans, legacyDates, refreshEx, planOf } from 
 import { kstDate, clampIndex, weekday, addDays } from './domain/dates.js'
 import { LEGACY_KEY, SCHEMA_VERSION, fromLegacy, toLegacy, toBackup, parseBackup } from './domain/migrate.js'
 import { openStore } from './storage/store.js'
+import { receiptKeys, getReceipt, putReceipt, removeReceipt, clearReceipts } from './storage/files.js'
+import { fitSize, checkReceiptFile, pickQuality, QUALITIES, MAX_BYTES } from './domain/receipt.js'
 import * as V from './ui/views.js'
 import * as PV from './ui/profile-view.js'
 import * as PL from './ui/plan-view.js'
@@ -34,7 +36,7 @@ import { rangeOf } from './domain/budget.js'
 import { P } from './data/plan-2027.js'
 import * as MV from './ui/money-view.js'
 import { allocateDraft, draftOf, emptyDraft, lineGap, txnFromDraft } from './domain/ledger.js'
-import { NUTRIENTS, publicDraft } from './domain/food.js'
+import { NUTRIENTS, publicDraft, normalizeBarcode } from './domain/food.js'
 
 const $ = s => document.querySelector(s)
 let store, toastTimer
@@ -71,6 +73,8 @@ function render() {
   $('nav').innerHTML = V.nav()
   $('#dates').innerHTML = V.datesBar()
   $('#app').innerHTML = V.screen() + V.footer()
+  // 화면을 다시 그려도 찍던 카메라 영상을 이어 붙이고, 식단 화면을 떠나면 카메라를 끕니다.
+  if (scanStream) { const v = $('#scan-video'); if (v) { v.srcObject = scanStream; v.play().catch(() => {}) } else stopScan() }
 }
 
 function go(tab, day = S.i) {
@@ -143,6 +147,9 @@ async function start() {
   bind({ store, setMeta, setDay, trackSync, render, renderKeep, toast })
   setPlans(data.plans)
   S.today = kstDate()
+  const rk = await receiptKeys()
+  S.receiptsOk = rk !== null
+  S.receipts = new Set(rk || [])
   FA.migrateLegacyFoods()
   S.start = clampIndex(dates, S.today)
   S.i = S.start
@@ -278,6 +285,9 @@ document.addEventListener('click', e => {
     'food-put': () => { const row = el.closest('.food-hit'); FA.putFood(el.dataset.key, row.querySelector('.amt').value, row.querySelector('.unit').value) },
     'food-fav': () => { FA.toggleFav(el.dataset.key); $('#food-results').innerHTML = FV.foodResults() },
     'food-edit': () => { S.foodEdit = el.dataset.key; S.foodDraft = null; S.foodManage = false; renderKeep() },
+    'food-barcode-new': () => { S.foodEdit = 'new'; S.foodDraft = { barcode: normalizeBarcode(S.foodQuery) || '' }; S.foodManage = false; renderKeep(); $('#fe-name')?.focus() },
+    'scan-start': startScan,
+    'scan-stop': () => stopScan(true),
     'food-edit-cancel': () => { S.foodEdit = null; S.foodDraft = null; renderKeep() },
     'food-public': searchPublicFoods,
     'food-public-pick': () => { const x = S.publicFoods?.items?.[+el.dataset.n]; if (!x) return; S.foodDraft = publicDraft(x); S.foodEdit = 'new'; S.foodManage = false; renderKeep(); $('#fe-name')?.scrollIntoView({ block: 'center' }) },
@@ -311,7 +321,10 @@ document.addEventListener('click', e => {
     'tx-save': () => { const key = LA.saveDraft(S.txnEdit, S.txnDraft); if (!key) return; toast(S.txnEdit ? '거래를 고쳤어요.' : '거래를 저장했어요.'); S.txnEdit = null; S.txnDraft = emptyDraft(dates[S.i]); renderKeep() },
     'tx-cancel': () => { S.txnEdit = null; S.txnDraft = emptyDraft(dates[S.i]); renderKeep() },
     'tx-edit': () => { S.txnEdit = el.dataset.key; S.txnDraft = draftOf(S.items[el.dataset.key]); renderKeep(); $('#txn-form')?.scrollIntoView({ block: 'center' }) },
-    'tx-remove': () => { const t = S.items[el.dataset.key]; if (t && confirm(`${t.date} ${t.total.toLocaleString('ko-KR')}원 거래를 지울까요?`)) { LA.removeTxn(el.dataset.key); if (S.txnEdit === el.dataset.key) { S.txnEdit = null; S.txnDraft = null } renderKeep() } },
+    'tx-remove': () => { const t = S.items[el.dataset.key]; if (t && confirm(`${t.date} ${t.total.toLocaleString('ko-KR')}원 거래를 지울까요?${S.receipts?.has(el.dataset.key) ? ' 이 기기의 영수증 사진도 지워요.' : ''}`)) { LA.removeTxn(el.dataset.key); dropReceipt(el.dataset.key); if (S.txnEdit === el.dataset.key) { S.txnEdit = null; S.txnDraft = null } renderKeep() } },
+    'receipt-view': () => showReceipt(el.dataset.key),
+    'receipt-close': () => closeReceipt(),
+    'receipt-remove': () => { if (confirm('이 영수증 사진을 지울까요? 거래는 그대로예요.')) dropReceipt(el.dataset.key).then(() => toast('영수증 사진을 지웠어요.')) },
     'budget-save': () => { const period = $('#bd-period').value, day = dates[S.i]; const r = period === 'custom' ? { start: $('#bd-start').value, end: $('#bd-end').value } : rangeOf(period, day, { start: dates[0], end: dates.at(-1) }); if (BA.saveBudget({ period, ...r, cat: $('#bd-cat').value, amount: $('#bd-amount').value })) { toast('예산을 저장했어요.'); renderKeep() } },
     'budget-remove': () => { if (confirm('이 예산을 지울까요? 거래는 그대로예요.')) { BA.removeBudget(el.dataset.key); renderKeep() } },
     'budget-import': () => { if (!confirm('기존 계획(2027년 1~6월)의 월 예산을 내 예산으로 복사할까요? 이미 정한 달·카테고리는 그대로 둬요.')) return; const n = BA.importPlanBudgets(P.budget, MV.planMonths()); toast(`예산 ${n}개를 가져왔어요.`); renderKeep() },
@@ -388,6 +401,7 @@ document.addEventListener('change', e => {
   switch (el.dataset.action) {
     case undefined:
       if (el.id === 'sub-until' && S.subst) { S.subst = { ...S.subst, until: el.value }; break }
+      if (el.dataset.receipt) { attachReceipt(el.dataset.receipt, el.files?.[0]); break }
       if (el.dataset.acc) { LA.setOpening(el.dataset.acc, el.value); renderKeep(); break }
       if (el.dataset.cat) { LA.renameCategory(el.dataset.cat, el.value); renderKeep(); break }
       if (el.dataset.loc) { IA.renameLocation(el.dataset.loc, el.value); renderKeep(); break }
@@ -512,12 +526,101 @@ function settleRecurring(el, status) {
 }
 
 /** 거래 입력 칸만 다시 그립니다(입력 중인 다른 칸을 잃지 않게). */
+// ---------- 영수증 사진 (이 기기에만) ----------
+/** 사진을 긴 변 1600px, 600KB 안의 JPEG로 줄입니다. */
+async function shrinkReceipt(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const size = fitSize(bmp.width, bmp.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = size.width; canvas.height = size.height
+  canvas.getContext('2d').drawImage(bmp, 0, 0, size.width, size.height)
+  bmp.close?.()
+  const blobs = []
+  for (const q of QUALITIES) {
+    const b = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', q))
+    if (!b) break
+    blobs.push(b)
+    if (b.size <= MAX_BYTES) break
+  }
+  if (!blobs.length) throw new Error('encode')
+  return { blob: blobs[pickQuality(blobs.map(b => b.size))], ...size }
+}
+async function attachReceipt(key, file) {
+  const problem = checkReceiptFile(file)
+  if (problem) return toast(problem)
+  if (!S.items[key]) return
+  try {
+    const { blob, width, height } = await shrinkReceipt(file)
+    await putReceipt(key, blob, { width, height })
+    S.receipts.add(key)
+    toast(`영수증을 이 기기에 저장했어요(${Math.round(blob.size / 1024)}KB).`)
+  } catch {
+    toast('영수증을 저장하지 못했어요. 저장 공간이나 사진 형식을 확인해 주세요.')
+  }
+  renderKeep()
+}
+async function showReceipt(key) {
+  const r = await getReceipt(key).catch(() => null)
+  if (!r) { S.receipts.delete(key); renderKeep(); return toast('이 기기에 영수증 사진이 없어요.') }
+  closeReceipt(false)
+  S.receiptView = { key, url: URL.createObjectURL(r.blob), at: r.at }
+  renderKeep()
+  $('#receipt-view')?.scrollIntoView({ block: 'start' })
+}
+function closeReceipt(redraw = true) {
+  if (S.receiptView) URL.revokeObjectURL(S.receiptView.url)
+  S.receiptView = null
+  if (redraw) renderKeep()
+}
+async function dropReceipt(key) {
+  if (!S.receipts?.has(key)) return
+  await removeReceipt(key).catch(() => {})
+  S.receipts.delete(key)
+  if (S.receiptView?.key === key) closeReceipt(false)
+  renderKeep()
+}
+
+// ---------- 바코드 찍기 ----------
+// 카메라 영상은 이 기기에서 바코드 숫자만 읽고 저장하거나 보내지 않습니다.
+let scanStream = null, scanTimer = null
+async function startScan() {
+  S.scan = true; renderKeep()
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+  } catch {
+    S.scan = false; renderKeep()
+    return toast('카메라를 쓸 수 없어요. 권한을 확인하거나 숫자를 직접 입력하세요.')
+  }
+  const video = $('#scan-video')
+  if (!video) return stopScan()
+  video.srcObject = scanStream
+  await video.play().catch(() => {})
+  const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf'] })
+  const tick = async () => {
+    if (!scanStream) return
+    const now = $('#scan-video')
+    if (!now) return stopScan()
+    const found = await detector.detect(now).catch(() => [])
+    const code = found.map(b => normalizeBarcode(b.rawValue)).find(Boolean)
+    if (code) { stopScan(); S.foodQuery = code; renderKeep(); toast(`바코드 ${code}를 읽었어요.`); return }
+    scanTimer = setTimeout(tick, 300)
+  }
+  tick()
+}
+function stopScan(redraw = false) {
+  clearTimeout(scanTimer)
+  scanStream?.getTracks().forEach(t => t.stop())
+  scanStream = null
+  S.scan = false
+  if (redraw) renderKeep()
+}
+
 function refreshTxnForm() { $('#txn-form').innerHTML = MV.txnForm() }
 
 /** 식품 편집 칸을 읽어 저장합니다. */
 function saveFoodForm() {
   const v = id => $('#fe-' + id)?.value ?? ''
-  const form = { name: v('name'), brand: v('brand'), basis: v('basis'), basisUnit: v('basisUnit'), gPerMl: v('gPerMl'), units: {} }
+  const form = { name: v('name'), brand: v('brand'), barcode: v('barcode'), basis: v('basis'), basisUnit: v('basisUnit'), gPerMl: v('gPerMl'), units: {} }
   for (const n of NUTRIENTS) form[n.key] = v(n.key).trim()
   for (const i of [0, 1]) if (v('u' + i).trim()) form.units[v('u' + i).trim()] = v('v' + i)
   form.allergens = [...document.querySelectorAll('.fe-al:checked')].map(x => x.value)
@@ -601,6 +704,7 @@ async function adopt() {
 
 /** 이 기기의 기록을 지우고 다시 시작합니다. */
 async function clearDevice(sync) {
+  await clearReceipts()
   await store.replaceAll({ days: {}, meta: {}, plans: [], items: {}, sys: { ...S.sys, clearedAt: new Date().toISOString() } })
   await store.putSync(sync)
   location.reload()

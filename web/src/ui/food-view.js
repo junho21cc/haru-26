@@ -4,7 +4,7 @@ import { intake, MEALS } from '../domain/log.js'
 import { currentTarget } from '../domain/profile.js'
 import { num } from '../domain/records.js'
 import { icon, esc, check, field, link } from './html.js'
-import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor } from '../domain/food.js'
+import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor, looksLikeBarcode, normalizeBarcode } from '../domain/food.js'
 import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
 import { inventory } from './inventory-view.js'
 import { intakeCost } from '../domain/inventory.js'
@@ -119,6 +119,11 @@ const per = f => `${num1(f.basis)}${f.basisUnit === 'ml' ? 'mL' : esc(f.basisUni
 export function foodResults() {
   const all = myFoods(), hits = searchFoods(all, S.foodQuery || '')
   if (!all.length) return '<p class=sub>아직 내 식품이 없어요. 아래 "새 식품"이나 직접 입력에서 저장하세요.</p>'
+  if (!hits.length && looksLikeBarcode(S.foodQuery)) {
+    const code = normalizeBarcode(S.foodQuery)
+    if (code === null) return '<p class=sub>바코드 숫자가 맞지 않아요. 다시 찍거나 숫자를 확인해 주세요.</p>'
+    return `<p class=sub>바코드 ${esc(code)}로 등록한 식품이 없어요. 처음 한 번 등록해 두면 다음부터 바로 찾아요.</p><button class="soft small" data-action="food-barcode-new">이 바코드로 새 식품 등록</button>`
+  }
   if (!hits.length) return '<p class=sub>찾는 식품이 없어요.</p>'
   const shown = hits.slice(0, 10)
   return shown.map(f => `<div class="line row food-hit"><button class="soft small star" aria-pressed="${!!f.fav}" aria-label="${esc(f.name)} 즐겨찾기" data-action="food-fav" data-key="${esc(f.key)}">${f.fav ? '★' : '☆'}</button><div class=grow><b>${esc(f.name)}</b>${f.brand ? ` <small>${esc(f.brand)}</small>` : ''}<br><small>${per(f)}</small></div>
@@ -148,6 +153,8 @@ function costLine(list) {
 /** 공공 식품영양성분 DB 검색 결과. 검색어를 입력하고 버튼을 눌렀을 때만 서버에 보냅니다(검색어만 전송). */
 export function publicResults() {
   const q = (S.foodQuery || '').trim(), p = S.publicFoods
+  // 공공 영양 DB에는 바코드 검색이 없어 바코드는 내 식품에서만 찾습니다.
+  if (looksLikeBarcode(q)) return ''
   const button = q ? `<button class="soft small" data-action="food-public">공공 DB에서 "${esc(q.slice(0, 20))}" 찾기</button>` : ''
   if (!p || p.q !== q) return button ? `<div class="row wrap">${button}<small>식약처 식품영양성분DB. 검색어만 보내요.</small></div>` : ''
   if (p.status === 'loading') return '<p class=sub>공공 DB에서 찾는 중…</p>'
@@ -169,6 +176,13 @@ function detailTotals(list) {
   return `<details><summary>영양 합계 자세히</summary><table class=nutri>${rows}</table><small>모르는 값은 0으로 더하지 않았어요. 계획대로 먹은 끼니의 추정치는 여기 들어 있지 않아요.</small></details>`
 }
 
+/** 카메라로 바코드 읽기. 브라우저가 바코드 인식(BarcodeDetector)을 지원할 때만 보입니다. */
+function scanButton() {
+  if (!('BarcodeDetector' in globalThis)) return '<small>바코드는 포장지 바코드 아래 숫자를 찾기 칸에 입력하세요.</small>'
+  if (S.scan) return `<div class="card editor scan"><video id=scan-video playsinline muted></video><p class=sub>바코드를 화면 가운데에 맞춰 주세요. 영상은 이 기기에서만 쓰고 저장하거나 보내지 않아요.</p><button class="soft wide" data-action="scan-stop">그만 찍기</button></div>`
+  return '<button class="soft small" data-action="scan-start">바코드 찍기</button>'
+}
+
 function foodEditor() {
   const key = S.foodEdit, f = key && key !== 'new' ? (S.items[key] || {}) : (S.foodDraft || {})
   const units = Object.entries(f.units || {})
@@ -177,7 +191,7 @@ function foodEditor() {
   const nut = n => inp(n.key, `${n.label}(${n.unit})`, f[n.key])
   const fromPublic = key === 'new' && S.foodDraft?.source === 'mfds'
   return `<div class="card editor"><h3>${key === 'new' ? (fromPublic ? '공공 DB 식품 저장' : '새 식품') : '식품 고치기'}</h3>${fromPublic ? `<p class=sub>식약처 식품영양성분DB에서 가져온 값이에요. ${S.publicFoods?.verified ? '' : '<b>공공 DB 칸 대응을 아직 실제 응답으로 확인하지 못했어요. 포장지나 원자료와 값을 맞춰 본 뒤 저장하세요.</b> '}저장하면 내 식품이 되고, 공공 데이터가 바뀌어도 그대로예요.</p>` : ''}<div class=grid>
-${inp('name', '이름', f.name, 'maxlength=40')}${inp('brand', '브랜드 · 선택', f.brand, 'maxlength=40')}
+${inp('name', '이름', f.name, 'maxlength=40')}${inp('brand', '브랜드 · 선택', f.brand, 'maxlength=40')}${inp('barcode', '바코드 · 선택', f.barcode, 'inputmode=numeric maxlength=20 autocomplete=off')}
 ${inp('basis', '영양 기준량', f.basis ?? 100)}<label class=field>기준 단위<select id=fe-basisUnit>${BASIS_UNITS.map(u => `<option value="${u}" ${(f.basisUnit || 'g') === u ? 'selected' : ''}>${u === 'ml' ? 'mL' : u}</option>`).join('')}</select></label>
 ${NUTRIENTS.filter(n => n.basic).map(nut).join('')}</div>
 <details><summary>상세 영양</summary><div class=grid>${NUTRIENTS.filter(n => !n.basic).map(nut).join('')}</div></details>
@@ -196,7 +210,7 @@ ${rec.length ? `<p><b>최근 음식</b></p><div class="row wrap">${rec.map((f, n
 ${meals.length ? `<p><b>저장된 식사</b></p><div class="row wrap">${meals.map(m => `<button class="soft small" data-action="meal-put" data-key="${esc(m.key)}">${esc(m.name)} · ${m.items?.length || 0}개</button>`).join('')}</div>` : ''}
 ${recipeSection()}
 <label class=field>넣을 끼니<select id=food-slot><option value="">정하지 않음</option>${mySlots().map(x => `<option value="${esc(x.id)}" ${S.foodSlot === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-<p><b>내 식품</b></p><label class=field>찾기<input id=food-q type=search maxlength=40 placeholder="이름이나 브랜드" value="${esc(S.foodQuery || '')}"></label>
+<p><b>내 식품</b></p><label class=field>찾기<input id=food-q type=search maxlength=40 placeholder="이름, 브랜드, 바코드 숫자" value="${esc(S.foodQuery || '')}"></label>${scanButton()}
 <div id=food-results>${foodResults()}</div><div id=public-foods>${publicResults()}</div>
 <div class="row wrap"><button class="soft small" data-action="food-edit" data-key="new">새 식품</button>${all.length ? '<button class="soft small" data-action="food-manage">식품 관리</button>' : ''}</div>
 ${S.foodEdit ? foodEditor() : ''}${S.foodManage ? manage(all) : ''}

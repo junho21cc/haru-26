@@ -84,7 +84,22 @@ function txnLine(t, all, accounts) {
   const sign = t.type === 'income' || t.type === 'refund' ? '+' : t.type === 'transfer' ? '' : '−'
   const acc = k => accounts.find(a => a.key === k)?.name || ''
   const what = t.type === 'transfer' ? `${esc(acc(t.account))} → ${esc(acc(t.toAccount))}` : (t.lines || []).map(l => esc(l.name || catLabel(all, l.cat))).join(', ')
-  return `<div class="line row"><div class=grow><small>${esc(t.date.slice(5))}${t.time ? ' ' + esc(t.time) : ''} · ${TXN_TYPES[t.type]}${t.store ? ' · ' + esc(t.store) : ''}${t.source === 'legacy' ? ' · 옛 기록' : ''}</small><br>${what}${t.memo ? ` <small>${esc(t.memo)}</small>` : ''}</div><b>${sign}${won(t.total)}</b><button class="soft small" data-action="tx-edit" data-key="${esc(t.key)}">고치기</button><button class="soft small" aria-label="거래 지우기" data-action="tx-remove" data-key="${esc(t.key)}">지우기</button></div>`
+  return `<div class="line row"><div class=grow><small>${esc(t.date.slice(5))}${t.time ? ' ' + esc(t.time) : ''} · ${TXN_TYPES[t.type]}${t.store ? ' · ' + esc(t.store) : ''}${t.source === 'legacy' ? ' · 옛 기록' : ''}</small><br>${what}${t.memo ? ` <small>${esc(t.memo)}</small>` : ''}</div><b>${sign}${won(t.total)}</b><button class="soft small" data-action="tx-edit" data-key="${esc(t.key)}">고치기</button><button class="soft small" aria-label="거래 지우기" data-action="tx-remove" data-key="${esc(t.key)}">지우기</button>${receiptButton(t)}</div>`
+}
+
+/** 영수증 사진: 이 기기에 있으면 보기, 없으면 첨부(카메라나 사진첩) */
+function receiptButton(t) {
+  if (!S.receiptsOk || !t.key) return ''
+  if (S.receipts.has(t.key)) return `<button class="soft small" data-action="receipt-view" data-key="${esc(t.key)}">영수증</button>`
+  return `<label class="soft small filebtn">영수증 첨부<input type=file accept="image/*" data-receipt="${esc(t.key)}" hidden></label>`
+}
+
+/** 펼친 영수증 사진 */
+function receiptView() {
+  const r = S.receiptView
+  if (!r || !S.items[r.key]) return ''
+  const t = S.items[r.key]
+  return `<div class="card editor" id=receipt-view><b>영수증 · ${esc(t.date)} ${won(t.total)}${t.store ? ' · ' + esc(t.store) : ''}</b><img class=receipt src="${esc(r.url)}" alt="영수증 사진"><small>이 기기에만 저장돼 있어요. 다른 기기와 동기화되지 않고 백업 파일에도 들어가지 않아요.</small><div class=grid><button class=soft data-action="receipt-close">닫기</button><button class=soft data-action="receipt-remove" data-key="${esc(r.key)}">사진 지우기</button></div></div>`
 }
 
 function migrateCard() {
@@ -193,7 +208,7 @@ export function money() {
   const month = list.filter(t => set.has(t.date) && t.date !== day).sort((a, b) => b.date.localeCompare(a.date))
   return `<h1>생활비</h1><div id=total>${totals()}</div>${migrateCard()}
 <h2>${S.txnEdit ? '거래 고치기' : '기록하기'}</h2><div class=card id=txn-form>${txnForm()}</div>
-<h2>${esc(day.slice(5).replace('-', '월 '))}일 거래</h2><div class=card>${today.length ? today.map(t => txnLine(t, all, accounts)).join('') : '<p class=sub>이날 거래가 없어요.</p>'}
+<h2>${esc(day.slice(5).replace('-', '월 '))}일 거래</h2>${receiptView()}<div class=card>${today.length ? today.map(t => txnLine(t, all, accounts)).join('') : '<p class=sub>이날 거래가 없어요.</p>'}
 ${month.length ? `<details><summary>이번 달 다른 날 ${month.length}건</summary>${month.map(t => txnLine(t, all, accounts)).join('')}</details>` : ''}</div>
 ${pendingCard(all, day)}${budgetEditor(all, day)}${recurringCard(all, accounts, day)}${accountsCard(accounts)}${categoriesCard(all)}`
 }

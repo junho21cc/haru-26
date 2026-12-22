@@ -124,6 +124,11 @@ export function foodFromForm(form) {
   fields.name = text(form.name, 40)
   if (!fields.name) problems.push('이름을 입력해 주세요.')
   fields.brand = text(form.brand, 40) || null
+  if ('barcode' in form) {
+    const code = normalizeBarcode(form.barcode)
+    if (code === null) problems.push('바코드 숫자를 확인해 주세요. 포장지 바코드 아래 8·12·13자리 숫자예요.')
+    fields.barcode = code || null
+  }
   const basis = Number(form.basis), unit = unitOf(form.basisUnit)
   if (!(basis > 0 && basis <= 10000)) problems.push('기준량은 0보다 크고 10,000 이하로 입력해 주세요.')
   if (!BASIS_UNITS.includes(unit)) problems.push('기준 단위를 골라 주세요.')
@@ -163,9 +168,30 @@ export function foodFromForm(form) {
   return { fields, problems: [...new Set(problems)] }
 }
 
-/** 이름·브랜드로 찾기. 띄어쓰기·대소문자 무시, 즐겨찾기 먼저 */
+/**
+ * 상품 바코드(GTIN: EAN-8, UPC-A 12자리, EAN-13, GTIN-14). 띄어쓰기·하이픈은 빼고 숫자만 봅니다.
+ * 결과: 숫자 문자열, 빈 값이면 '', 형식이나 마지막 확인 숫자가 틀리면 null
+ */
+export function normalizeBarcode(raw) {
+  const s = String(raw ?? '').replace(/[\s-]/g, '')
+  if (!s) return ''
+  if (!/^\d+$/.test(s) || ![8, 12, 13, 14].includes(s.length)) return null
+  // GTIN 확인 숫자: 오른쪽에서 두 번째 자리부터 3, 1을 번갈아 곱한 합으로 마지막 자리를 맞춥니다.
+  const body = s.slice(0, -1).split('').reverse()
+  const sum = body.reduce((t, d, n) => t + Number(d) * (n % 2 ? 1 : 3), 0)
+  return (10 - sum % 10) % 10 === Number(s.at(-1)) ? s : null
+}
+
+/** 숫자만으로 된 검색어(8자리 이상)는 바코드로 봅니다. */
+export const looksLikeBarcode = q => /^[\d\s-]{8,20}$/.test(String(q || '').trim())
+
+/** 이름·브랜드로 찾기. 띄어쓰기·대소문자 무시, 즐겨찾기 먼저. 바코드 검색어면 같은 바코드만 */
 export function searchFoods(list, q = '') {
   const norm = s => String(s || '').toLowerCase().replace(/\s+/g, '')
+  if (looksLikeBarcode(q)) {
+    const code = String(q).replace(/[\s-]/g, '')
+    return list.filter(f => f.barcode === code)
+  }
   const w = norm(q)
   return list.filter(f => !w || norm(f.name).includes(w) || norm(f.brand).includes(w))
     .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'ko'))

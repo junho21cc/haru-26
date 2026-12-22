@@ -138,6 +138,9 @@ export function quick(kcal, name) {
 export function saveFood(key, form, origin = null) {
   const { fields, problems } = foodFromForm(form)
   if (problems.length) { ctx.toast(problems[0]); return null }
+  // 같은 바코드는 식품 하나에만. 찍었을 때 어느 식품인지 헷갈리지 않게 합니다.
+  const twin = fields.barcode && myFoods().find(f => f.barcode === fields.barcode && f.key !== key)
+  if (twin) { ctx.toast(`이 바코드는 이미 '${twin.name}'에 있어요.`); return null }
   if (key && S.items[key]) return Items.update(key, fields) ? key : null
   const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null))
   // origin: 공공 DB에서 가져온 식품의 출처 { source: 'mfds', sourceCode, sourceDate }

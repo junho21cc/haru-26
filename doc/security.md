@@ -66,6 +66,8 @@ iOS 동작은 [WebKit 안내](https://webkit.org/blog/11338/cname-cloaking-and-w
 - CSP는 `default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`에서 시작합니다. `frame-ancestors`는 응답 헤더가 필요해 Pages에서는 적용할 수 없습니다.
 - 가져오기 파일은 크기, 깊이, 키, 형식을 확인하고 `__proto__` 같은 키를 거부합니다.
 - 로그인, 추천, 가져오기에 호출 한도를 둡니다.
+- `Permissions-Policy`는 카메라를 이 사이트에만(`camera=(self)`) 허용하고 마이크·위치는 막습니다. 카메라는 바코드 찍기에만 쓰며, 영상은 기기 안에서 숫자만 읽고 저장·전송하지 않습니다.
+- 영수증 사진은 이 기기의 별도 저장소(`haru-files`)에만 두고 서버 동기화·백업 파일에 넣지 않습니다([expense.md](expense.md#영수증-사진-6-9b)).
 - 로그에는 요청 ID, 경로, 상태, 시간만 남깁니다. 본문, 쿠키, 이메일, 건강정보는 남기지 않습니다.
 - 공유 기기에서 로그아웃하면 기기 기록을 지울지 묻고, 보내지 못한 기록이 있으면 먼저 알립니다.
 
