@@ -36,7 +36,11 @@ function prev(name) {
 }
 
 const guideLabels = ['', '시작 자세', '동작', '주의할 점', '', '기구와 세팅', '대체 운동', '대체 자세', '준비 연습', '마무리 · 좌우 10~30초']
-export const guide = g => '<div class=guide>' + [5, 1, 2, 3, 6, 7, 8, 9].map(k => '<b>' + guideLabels[k] + '</b>' + g[k]).join('') + '</div>'
+export const guide = g => {
+  const e = byName(g[0])
+  const extra = e ? '<b>호흡</b>' + esc(e.breathing) + (e.mistakes.length ? '<b>자주 하는 실수</b>' + e.mistakes.map(t => '· ' + esc(t)).join('<br>') : '') : ''
+  return '<div class=guide>' + [5, 1, 2, 3].map(k => '<b>' + guideLabels[k] + '</b>' + g[k]).join('') + extra + [6, 7, 8, 9].map(k => '<b>' + guideLabels[k] + '</b>' + g[k]).join('') + '</div>'
+}
 
 const future = () => dates[S.i] > S.today
 export const REST_SEC = 90

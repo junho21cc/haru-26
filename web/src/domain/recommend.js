@@ -1,7 +1,9 @@
 // 운동 계획 추천. 규칙은 doc/recommendation.md 4절에 있고 모두 [제품 규칙]입니다.
 // 같은 입력에는 같은 결과를 냅니다. 조건(기구·시간·제외·부상·휴식일)을 어기는 초안은 만들지 않습니다.
 import { available, byName, PATTERNS, EXERCISES, blockedBy, gearFor, isBodyweight } from './exercises.js'
-import { defaultGear, equipName, isHousehold, MODES } from './equipment.js'
+import { defaultGear, equipName, isHousehold, isFacility, MODES } from './equipment.js'
+// 무게를 더할 수 있는 기구: 집 물건·밴드·설치 시설(철봉 등)은 아님
+const loadsWeight = id => !isHousehold(id) && !isFacility(id) && id !== 'band'
 import { josa } from './text.js'
 import { estimate, setsFor, MAX_WEEKS } from './plan.js'
 import { screen } from './screening.js'
@@ -228,7 +230,7 @@ export function conditions(input, level = input.level >= 2 ? 2 : 1) {
 export function ranker({ preferred = [], wanted = [], goal, cond }) {
   const score = e => {
     const used = gearFor(e, cond.available, cond.mode) || []
-    const loadable = used.some(id => !isHousehold(id) && id !== 'band')
+    const loadable = used.some(loadsWeight)
     return (preferred.includes(e.name) ? 1000 : 0) + (used.some(id => wanted.includes(id)) ? 100 : 0) +
       (goal === 'gain' && loadable ? 10 : 0) + (goal !== 'gain' && isBodyweight(e) && cond.mode !== 'equipment' ? 1 : 0) - e.level * 20
   }
@@ -296,7 +298,7 @@ export function substitutes(name, reason, cond, { exclude = [], wanted = [], aft
   let cands = available(c).filter(e => e.pattern === cur.pattern && e.name !== name && !exclude.includes(e.name))
   if (reason === 'hard') cands = cands.filter(e => e.level <= cur.level)
   // 무게를 더하는 실제 기구 수. 의자 같은 집 물건과 밴드는 세지 않습니다.
-  const load = e => (gearFor(e, c.available, c.mode) || e.required.map(slot => slot[0])).filter(id => !isHousehold(id) && id !== 'band').length
+  const load = e => (gearFor(e, c.available, c.mode) || e.required.map(slot => slot[0])).filter(loadsWeight).length
   const rank = ranker({ wanted, cond: c })
   cands = rank(cands)
   if (reason === 'hard') cands.sort((a, b) => a.level - b.level || load(a) - load(b))
