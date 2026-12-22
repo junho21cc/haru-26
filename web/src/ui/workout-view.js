@@ -1,13 +1,14 @@
 // 운동 수행 화면: 세트 기록과 완료, 지난 기록, 증량 제안, 통증, 마치기.
 import { S, dates, exByDate, ctx } from '../state.js'
 import { lastSets } from '../domain/records.js'
-import { byName } from '../domain/exercises.js'
+import { byName, AREAS } from '../domain/exercises.js'
 import { substitutes, conditions } from '../domain/recommend.js'
-import { profilesOf } from '../domain/equipment.js'
+import { profilesOf, equipName } from '../domain/equipment.js'
 import { itemHasRecord } from '../domain/plan.js'
 import { setCount, suggestStatus, STATUS, MAX_SETS } from '../domain/log.js'
 import { suggest, sessions } from '../domain/progress.js'
 import { icon, esc, range, short, field, check } from './html.js'
+import { josa } from '../domain/text.js'
 
 /** 오늘 이후 날짜를 볼 때 종목별 제안. 이미 답한 제안은 빼고, 적용한 제안은 목표로 보여 줍니다. */
 export function suggestions() {
@@ -40,7 +41,7 @@ export const REST_SEC = 90
 
 // ---------- 대체 운동 ----------
 
-export const SUB_REASONS = { absent: '기구가 없어요', busy: '기구를 누가 쓰고 있어요', hard: '너무 어려워요', dislike: '다른 운동을 하고 싶어요' }
+export const SUB_REASONS = { absent: '기구가 없어요', busy: '기구를 누가 쓰고 있어요', broken: '기구가 고장 났어요', hard: '너무 어려워요', easy: '너무 쉬워요', pain: '아파요', time: '시간이 없어요', dislike: '다른 운동을 하고 싶어요' }
 
 /** 대체 운동을 찾을 조건. 운동 환경이 없으면 모든 기구가 있다고 보고 알려 줍니다. */
 export function subCondition() {
@@ -59,18 +60,32 @@ function subPanel(j, name) {
   if (!st.reason) return head + `<p class=sub>왜 바꾸고 싶은지 고르면 그에 맞는 운동을 찾아요.</p><div class=grid>${Object.entries(SUB_REASONS).map(([k, t]) => `<button class=soft data-action="sub-reason" data-reason="${k}">${t}</button>`).join('')}</div><button class="soft wide" data-action="sub-close">그대로 할게요</button></div>`
   const { cond, wanted, prof } = subCondition()
   const exclude = (S.day?.items || []).map(i => i.name)
-  const r = substitutes(name, st.reason, cond, { exclude, wanted })
+  const r = substitutes(name, st.reason, cond, { exclude, wanted, afterPain: !!st.afterPain })
   const note = prof ? `<p class=sub>${esc(prof.name)} 환경 기준 · ${SUB_REASONS[st.reason]}</p>` : '<p class=sub>운동 환경을 정하지 않아 모든 기구가 있다고 보고 찾았어요. 계획 화면의 운동 환경에서 정할 수 있어요.</p>'
+  const tips = list => list.map(t => `<p class=sub>→ ${esc(t)}</p>`).join('')
+  const foot = `<div class=grid><button class=soft data-action="sub-reason" data-reason="">이유 다시 고르기</button><button class=soft data-action="sub-close">그대로 할게요</button></div></div>`
+  if (r.status === 'pain') {
+    const areas = r.areas.map(a => AREAS[a] || a).join('·')
+    return head + `<div class="card warn"><b>먼저 멈추세요</b>${r.tips.map(t => `<p>${esc(t)}</p>`).join('')}<p class=sub>통증을 기록했어요. 대체 운동은 자동으로 권하지 않아요.</p></div><button class="soft wide" data-action="sub-pain-list">${esc(josa(areas || '그 부위', '을'))} 쓰지 않는 운동 보기</button>` + foot
+  }
+  if (r.status === 'time') {
+    const full = S.day?.items[j]?.fullSets || S.day?.items[j]?.sets || 1
+    const opts = Array.from({ length: Math.max(0, full - 1) }, (_, k) => k + 1).map(n => `<button class="soft small" data-action="sub-sets" data-j="${j}" data-n="${n}">오늘은 ${n}세트만</button>`).join('')
+    return head + note + `<div class="row wrap">${opts || '<p class=sub>이미 1세트예요. 다른 종목을 먼저 하고 남는 시간에 해 보세요.</p>'}</div>${tips(r.tips)}` + foot
+  }
+  const gearOff = r.gear?.length && prof ? `<button class="soft wide" data-action="sub-gear-off" data-gear="${esc(r.gear.join(','))}">${esc(prof.name)} 환경에서 ${esc(r.gear.map(equipName).join('·'))} 잠시 빼기</button>` : ''
   const body = r.status === 'ok'
-    ? r.list.map(x => `<div class=line><div class=grow><b>${esc(x.name)}</b><br><small>${esc(x.why)}</small></div><div class=row><button class="primary small" data-action="sub-today" data-j="${j}" data-name="${esc(x.name)}">오늘만</button><button class="soft small" data-action="sub-all" data-j="${j}" data-name="${esc(x.name)}">앞으로도</button></div></div>`).join('') +
-      '<p class=sub><b>오늘만</b>은 이날 기록에만 남고 계획은 그대로예요. <b>앞으로도</b>는 계획에서 이 종목을 모두 바꾼 새 버전을 만들어요(지난 날과 기록한 날은 그대로).</p>'
-    : `<p>지금 조건으로는 바꿀 운동이 없어요.</p>${r.tips.map(t => `<p class=sub>→ ${esc(t)}</p>`).join('')}`
-  return head + note + body + `<div class=grid><button class=soft data-action="sub-reason" data-reason="">이유 다시 고르기</button><button class=soft data-action="sub-close">그대로 할게요</button></div></div>`
+    ? r.list.map(x => `<div class=line><div class=grow><b>${esc(x.name)}</b><br><small>${esc(x.why)}</small></div><div class="row wrap"><button class="primary small" data-action="sub-today" data-j="${j}" data-name="${esc(x.name)}">오늘만</button><button class="soft small" data-action="sub-week" data-j="${j}" data-name="${esc(x.name)}">이번 주만</button><button class="soft small" data-action="sub-all" data-j="${j}" data-name="${esc(x.name)}">앞으로도</button></div></div>`).join('') + (r.tips ? tips(r.tips) : '') +
+      '<p class=sub><b>오늘만</b>은 이날 기록에만 남고 계획은 그대로예요. <b>이번 주만</b>은 일요일까지 바꾸고 다음 주부터 원래 종목으로 돌아와요. <b>앞으로도</b>는 계획에서 이 종목을 모두 바꾼 새 버전을 만들어요(지난 날과 기록한 날은 그대로).</p>'
+    : `<p>지금 조건으로는 바꿀 운동이 없어요.</p>${tips(r.tips)}`
+  const never = st.reason === 'dislike' ? `<button class="soft wide" data-action="sub-exclude" data-name="${esc(name)}">${esc(josa(name, '을'))} 추천에서 빼기</button>` : ''
+  return head + note + body + gearOff + never + foot
 }
 
 function swapLine(j, it) {
-  if (!it?.orig) return ''
-  return `<p class="sub applied">오늘만 바꿨어요 · 원래 계획 ${esc(it.orig)}${itemHasRecord(S.d, j) ? '' : ` <button class="soft small" data-action="sub-undo" data-j="${j}">원래대로</button>`}</p>`
+  const swap = it?.orig ? `<p class="sub applied">오늘만 바꿨어요 · 원래 계획 ${esc(it.orig)}${itemHasRecord(S.d, j) ? '' : ` <button class="soft small" data-action="sub-undo" data-j="${j}">원래대로</button>`}</p>` : ''
+  const sets = it?.fullSets ? `<p class="sub applied">시간이 없어 오늘만 ${it.sets}세트 · 원래 ${it.fullSets}세트 <button class="soft small" data-action="sub-sets" data-j="${j}" data-n="">원래대로</button></p>` : ''
+  return swap + sets
 }
 
 function exercise([, n, s, reps], j, sug) {

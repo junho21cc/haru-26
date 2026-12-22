@@ -231,16 +231,24 @@ function envSnapshot(input, cond) {
  *   'absent' 기구가 없음 · 'busy' 기구를 누가 쓰는 중 → 지금 종목의 기구를 쓰지 않는 종목
  *   'hard'   너무 어려움 → 난이도가 같거나 낮고, 필수 기구가 적은 종목을 먼저
  *   'dislike' 다른 운동을 하고 싶음 → 같은 패턴의 다른 종목
- * 결과 { status: 'ok', list: [{ name, why }] } | { status: 'none', tips }  (list는 최대 4개)
+ *   'broken' 기구 고장 → 사용 중과 같음 + 결과의 gear(그 기구)로 "환경에서 잠시 빼기"를 제안
+ *   'easy'   너무 쉬움 → 난이도가 같거나 높고 부하가 큰 종목. 없으면 세트·반복 늘리기 안내
+ *   'pain'   통증 → 대체 운동을 바로 내지 않고 { status: 'pain', areas, tips }(먼저 중단 안내).
+ *            사용자가 원하면 afterPain: true로 다시 불러 그 부위(areas)를 쓰지 않는 종목만
+ *   'time'   시간 부족 → 대체 대신 { status: 'time', tips }(오늘 세트 줄이기는 화면에서)
+ * 결과 { status: 'ok', list: [{ name, why }], gear?, tips? } | { status: 'none', tips, gear? } | 위의 'pain'·'time'  (list는 최대 4개)
  */
-export function substitutes(name, reason, cond, { exclude = [], wanted = [] } = {}) {
+export function substitutes(name, reason, cond, { exclude = [], wanted = [], afterPain = false } = {}) {
   const cur = byName(name)
   if (!cur) return { status: 'none', tips: ['사전에 없는 종목이라 대체 운동을 찾지 못했어요.'] }
+  if (reason === 'pain' && !afterPain) return { status: 'pain', areas: cur.areas, tips: ['지금 동작을 멈추고 쉬세요. 아픈 동작을 참고 이어 가지 마세요.', '통증이 심하거나 계속되면 운동을 멈추고 전문가와 상담하세요.'] }
+  if (reason === 'time') return { status: 'time', tips: ['오늘은 세트를 줄여도 출석으로 기록돼요. 다음 운동에서 원래 세트로 돌아가요.'] }
   const usedNow = gearFor(cur, cond.available, 'mixed') || cur.required.map(slot => slot[0])
-  // 기구가 없거나 사용 중이면 그 기구는 이번에 못 쓰는 것으로 봅니다.
-  const blockedGear = reason === 'absent' || reason === 'busy' ? usedNow : []
+  // 기구가 없거나 사용 중·고장이면 그 기구는 이번에 못 쓰는 것으로 봅니다.
+  const blockedGear = ['absent', 'busy', 'broken'].includes(reason) ? usedNow : []
   const avail = cond.available.filter(id => !blockedGear.includes(id))
-  const c = { ...cond, available: avail, level: reason === 'hard' ? Math.min(cond.level, cur.level) : cond.level }
+  const injuries = reason === 'pain' ? [...new Set([...(cond.injuries || []), ...cur.areas])] : cond.injuries
+  const c = { ...cond, available: avail, injuries, level: reason === 'hard' ? Math.min(cond.level, cur.level) : cond.level }
   let cands = available(c).filter(e => e.pattern === cur.pattern && e.name !== name && !exclude.includes(e.name))
   if (reason === 'hard') cands = cands.filter(e => e.level <= cur.level)
   // 무게를 더하는 실제 기구 수. 의자 같은 집 물건과 밴드는 세지 않습니다.
@@ -248,16 +256,21 @@ export function substitutes(name, reason, cond, { exclude = [], wanted = [] } = 
   const rank = ranker({ wanted, cond: c })
   cands = rank(cands)
   if (reason === 'hard') cands.sort((a, b) => a.level - b.level || load(a) - load(b))
+  if (reason === 'easy') cands = cands.filter(e => e.level > cur.level || load(e) > load(cur)).sort((a, b) => b.level - a.level || load(b) - load(a))
+  const gear = reason === 'broken' ? usedNow.filter(id => cond.available.includes(id)) : undefined
   const why = e => {
     const used = gearFor(e, c.available, c.mode) || []
     const gear = used.length ? used.map(equipName).join('·') : '맨몸'
-    return { absent: `${josa(gear, '으로')} 할 수 있어요`, busy: `${josa(gear, '으로')} 바로 할 수 있어요`, hard: e.level < cur.level || load(e) < load(cur) ? `더 쉬운 동작이에요 (${gear})` : `비슷한 난이도예요 (${gear})`, dislike: `같은 ${PATTERNS[cur.pattern]} 동작이에요 (${gear})` }[reason] || gear
+    return { absent: `${josa(gear, '으로')} 할 수 있어요`, busy: `${josa(gear, '으로')} 바로 할 수 있어요`, broken: `${josa(gear, '으로')} 할 수 있어요`, hard: e.level < cur.level || load(e) < load(cur) ? `더 쉬운 동작이에요 (${gear})` : `비슷한 난이도예요 (${gear})`, easy: e.level > cur.level ? `더 어려운 동작이에요 (${gear})` : `부하가 더 큰 동작이에요 (${gear})`, dislike: `같은 ${PATTERNS[cur.pattern]} 동작이에요 (${gear})`, pain: `불편한 부위를 덜 쓰는 동작이에요 (${gear})` }[reason] || gear
   }
+  const easyTip = '같은 종목으로 세트를 하나 늘리거나 반복을 2~3회 늘려도 돼요.'
   if (!cands.length) {
     const tips = explain(cur.pattern, c).tips
     if (reason === 'busy') tips.unshift('기구가 빌 때까지 다른 종목을 먼저 하고 돌아와도 돼요.')
     if (reason === 'hard') tips.unshift(`${cur.guide[4]}처럼 쉬운 변형으로 해 보세요.`)
-    return { status: 'none', tips }
+    if (reason === 'easy') tips.unshift(easyTip)
+    if (reason === 'pain') tips.unshift('그 부위를 쓰지 않는 대체 운동이 없어요. 오늘은 이 종목을 쉬세요.')
+    return { status: 'none', tips, ...(gear ? { gear } : {}) }
   }
-  return { status: 'ok', list: cands.slice(0, 4).map(e => ({ name: e.name, why: why(e) })) }
+  return { status: 'ok', list: cands.slice(0, 4).map(e => ({ name: e.name, why: why(e) })), ...(gear ? { gear } : {}), ...(reason === 'easy' ? { tips: [easyTip] } : {}) }
 }

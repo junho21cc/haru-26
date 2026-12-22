@@ -1,6 +1,6 @@
 // 앱 시작, 저장, 이벤트 처리.
 import { S, dates, select, mon, setPlans, legacyDates, refreshEx, planOf } from './state.js'
-import { kstDate, clampIndex, weekday } from './domain/dates.js'
+import { kstDate, clampIndex, weekday, addDays } from './domain/dates.js'
 import { LEGACY_KEY, SCHEMA_VERSION, fromLegacy, toLegacy, toBackup, parseBackup } from './domain/migrate.js'
 import { openStore } from './storage/store.js'
 import * as V from './ui/views.js'
@@ -230,7 +230,30 @@ document.addEventListener('click', e => {
     'env-use': () => useProfile(el.dataset.id),
     'env-delete': deleteProfile,
     'sub-open': () => { S.subst = { j: +el.dataset.j, reason: '' }; renderKeep() },
-    'sub-reason': () => { S.subst = { ...S.subst, reason: el.dataset.reason }; renderKeep() },
+    'sub-reason': () => {
+      S.subst = { j: S.subst.j, reason: el.dataset.reason }
+      // 통증은 대체 운동보다 기록과 중단 안내가 먼저입니다.
+      if (el.dataset.reason === 'pain' && dates[S.i] === S.today) setDay('pain' + S.subst.j, true)
+      renderKeep()
+    },
+    'sub-pain-list': () => { S.subst = { ...S.subst, afterPain: true }; renderKeep() },
+    'sub-week': () => swapAll(+el.dataset.j, el.dataset.name, addDays(S.today, 6 - weekday(S.today))),
+    'sub-sets': () => setsToday(+el.dataset.j, el.dataset.n),
+    'sub-exclude': () => {
+      const n = el.dataset.name
+      if (!confirm(`${josa(n, '을')} 앞으로 계획 추천과 대체 운동 후보에서 뺄까요? 지금 계획은 그대로예요. 계획 화면의 "빼고 싶은 운동"에서 되돌릴 수 있어요.`)) return
+      setMeta('env', { ...(S.meta.env || {}), ['x_' + n]: true })
+      toast(`${josa(n, '을')} 추천에서 뺐어요.`)
+      S.subst = null
+      renderKeep()
+    },
+    'sub-gear-off': () => {
+      const ids = el.dataset.gear.split(',').filter(Boolean)
+      if (!confirm('이 기구를 지금 운동 환경에서 뺄까요? 고쳐지면 계획 화면의 운동 환경에서 다시 켜세요.')) return
+      for (const id of ids) setProfile('av_' + id, false)
+      toast('운동 환경에서 뺐어요. 대체 운동은 이 기구 없이 찾아요.')
+      renderKeep()
+    },
     'sub-close': () => { S.subst = null; renderKeep() },
     'sub-today': () => swapToday(+el.dataset.j, el.dataset.name),
     'sub-all': () => swapAll(+el.dataset.j, el.dataset.name),
@@ -769,21 +792,37 @@ function swapToday(j, name) {
   toast(name ? `오늘만 ${josa(name, '으로')} 바꿨어요. 계획은 그대로예요.` : '원래 계획으로 돌렸어요.')
 }
 
-/** 앞으로도 바꾸기. 계획에서 이 종목을 모두 바꾼 새 버전을 만듭니다. 오늘 다른 종목을 기록했으면 오늘은 '오늘만'으로 바꾸고 내일부터 적용합니다. */
-function swapAll(j, name) {
+/** 시간이 없어 오늘만 세트를 줄입니다(sets{j}). n이 비면 원래 세트로. 계획은 그대로입니다. */
+function setsToday(j, n) {
+  const date = dates[S.i]
+  if (date !== S.today) return toast('오늘 운동만 줄일 수 있어요.')
+  setDay('sets' + j, n ? String(n) : '')
+  refreshEx(date)
+  S.subst = null
+  renderKeep()
+  toast(n ? `오늘은 ${n}세트만 해요. 계획은 그대로예요.` : '원래 세트로 돌렸어요.')
+}
+
+/**
+ * 앞으로도(until이 있으면 그날까지만) 바꾸기. 계획에서 이 종목을 바꾼 새 버전을 만듭니다.
+ * 오늘 다른 종목을 기록했으면 오늘은 '오늘만'으로 바꾸고 내일부터 적용합니다. until 뒤는 원래 종목 그대로입니다.
+ */
+function swapAll(j, name, until = '') {
   const date = dates[S.i], from = planOf(date)?.items[j]?.name
   if (!from || itemHasRecord(S.d, j)) return toast('세트를 기록한 종목은 바꿀 수 없어요.')
   const todayOpen = !hasWorkoutRecord(S.days[date])
   const startDate = todayOpen ? date : dates[S.i + 1]
-  const next = startDate && applyEdits(S.versions, [{ op: 'replaceAll', date: startDate, from, name }], { today: S.today, records: S.days })
-  if (!next) { swapToday(j, name); return toast('앞으로 바꿀 계획이 없어 오늘만 바꿨어요.') }
+  const next = startDate && (!until || startDate <= until) && applyEdits(S.versions, [{ op: 'replaceAll', date: startDate, from, name, ...(until ? { until } : {}) }], { today: S.today, records: S.days })
+  if (!next) { swapToday(j, name); return toast(until ? '이번 주에 바꿀 계획이 오늘뿐이라 오늘만 바꿨어요.' : '앞으로 바꿀 계획이 없어 오늘만 바꿨어요.') }
   const n = diff(S.versions, next).length
-  if (!confirm(`앞으로 ${n}일의 계획에서 ${josa(from, '을')} ${josa(name, '으로')} 바꾼 새 버전을 만들까요?\n지난 날짜와 운동을 기록한 날은 그대로예요.`)) return
+  const span = until ? `${+until.slice(5, 7)}월 ${+until.slice(8)}일까지 ${n}일` : `앞으로 ${n}일`
+  if (!confirm(`${span}의 계획에서 ${josa(from, '을')} ${josa(name, '으로')} 바꾼 새 버전을 만들까요?\n지난 날짜와 운동을 기록한 날은 그대로예요.${until ? ' 그 뒤에는 원래 종목으로 돌아와요.' : ''}`)) return
   next.source = 'substitute'
   if (todayOpen) setDay('swap' + j, '')
   else setDay('swap' + j, name)
   S.subst = null
-  savePlan(next, todayOpen ? `오늘부터 ${josa(name, '으로')} 바꿨어요.` : `오늘은 ${josa(name, '으로')}, 내일부터 계획도 바꿨어요.`)
+  const tail = until ? ` ${+until.slice(5, 7)}월 ${+until.slice(8)}일 뒤에는 원래대로예요.` : ''
+  savePlan(next, (todayOpen ? `오늘부터 ${josa(name, '으로')} 바꿨어요.` : `오늘은 ${josa(name, '으로')}, 내일부터 계획도 바꿨어요.`) + tail)
 }
 
 function runRecommend() {
