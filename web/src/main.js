@@ -9,7 +9,8 @@ import * as PL from './ui/plan-view.js'
 import * as Sync from './services/sync.js'
 import * as Items from './actions/items.js'
 import { bind } from './actions/context.js'
-import { setProfile, addProfile, useProfile, deleteProfile } from './actions/environment.js'
+import { setProfile, addProfile, useProfile, deleteProfile, duplicateProfile } from './actions/environment.js'
+import { profilesOf, envFor } from './domain/equipment.js'
 import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
 import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord } from './domain/plan.js'
@@ -229,7 +230,8 @@ document.addEventListener('click', e => {
     'env-new': () => addProfile(el.dataset.place),
     'env-use': () => useProfile(el.dataset.id),
     'env-delete': deleteProfile,
-    'sub-open': () => { S.subst = { j: +el.dataset.j, reason: '' }; renderKeep() },
+    'env-copy': duplicateProfile,
+    'sub-open': () => { S.subst = { j: +el.dataset.j, reason: el.dataset.reason || '' }; renderKeep() },
     'sub-reason': () => {
       S.subst = { j: S.subst.j, reason: el.dataset.reason }
       // 통증은 대체 운동보다 기록과 중단 안내가 먼저입니다.
@@ -249,8 +251,9 @@ document.addEventListener('click', e => {
     },
     'sub-gear-off': () => {
       const ids = el.dataset.gear.split(',').filter(Boolean)
-      if (!confirm('이 기구를 지금 운동 환경에서 뺄까요? 고쳐지면 계획 화면의 운동 환경에서 다시 켜세요.')) return
-      for (const id of ids) setProfile('av_' + id, false)
+      const prof = envFor(S.meta, S.days[dates[S.i]])
+      if (!prof || !confirm(`이 기구를 ${prof.name} 환경에서 잠시 뺄까요? 고쳐지면 계획 화면의 운동 환경에서 "잠시 빼기"를 끄세요.`)) return
+      for (const id of ids) setProfile('ex_' + id, true, prof.id)
       toast('운동 환경에서 뺐어요. 대체 운동은 이 기구 없이 찾아요.')
       renderKeep()
     },
@@ -393,6 +396,7 @@ document.addEventListener('change', e => {
     case 'restore': restore(el); break
     case 'scope': S.scope = el.value; break
     case 'env-use': useProfile(el.value); break
+    case 'env-today': setDay('envToday', el.value === profilesOf(S.meta).active?.id ? '' : el.value); S.subst = null; render(); break
     case 'period-from': S.custom = { ...S.custom, from: el.value }; render(); break
     case 'period-to': S.custom = { ...S.custom, to: el.value }; render(); break
     case 'cal-replace': if (el.value) addEdit({ op: 'replace', date: S.pick, index: +el.dataset.index, name: el.value, scope: S.scope }); break

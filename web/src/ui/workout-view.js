@@ -1,9 +1,9 @@
 // 운동 수행 화면: 세트 기록과 완료, 지난 기록, 증량 제안, 통증, 마치기.
 import { S, dates, exByDate, ctx } from '../state.js'
 import { lastSets } from '../domain/records.js'
-import { byName, AREAS } from '../domain/exercises.js'
+import { byName, AREAS, missingGear } from '../domain/exercises.js'
 import { substitutes, conditions } from '../domain/recommend.js'
-import { profilesOf, equipName } from '../domain/equipment.js'
+import { profilesOf, equipName, envFor, usableGear, maxKgFor } from '../domain/equipment.js'
 import { itemHasRecord } from '../domain/plan.js'
 import { setCount, suggestStatus, STATUS, MAX_SETS } from '../domain/log.js'
 import { suggest, sessions } from '../domain/progress.js'
@@ -14,8 +14,9 @@ import { josa } from '../domain/text.js'
 export function suggestions() {
   const date = dates[S.i]
   if (!S.day || date < S.today) return []
+  const prof = envFor(S.meta, S.days[date])
   return S.day.items.map((it, j) => {
-    const s = suggest(it.name, sessions({ ...ctx(), today: date }, it.name), date)
+    const s = suggest(it.name, sessions({ ...ctx(), today: date }, it.name), date, { maxKg: maxKgFor(byName(it.name)?.gear, prof) })
     return s && S.meta.progress?.[it.name]?.basedOn !== s.basedOn ? { ...s, j } : null
   }).filter(Boolean)
 }
@@ -43,14 +44,14 @@ export const REST_SEC = 90
 
 export const SUB_REASONS = { absent: '기구가 없어요', busy: '기구를 누가 쓰고 있어요', broken: '기구가 고장 났어요', hard: '너무 어려워요', easy: '너무 쉬워요', pain: '아파요', time: '시간이 없어요', dislike: '다른 운동을 하고 싶어요' }
 
-/** 대체 운동을 찾을 조건. 운동 환경이 없으면 모든 기구가 있다고 보고 알려 줍니다. */
+/** 대체 운동을 찾을 조건. 그날 고른 환경(없으면 지금 쓰는 환경) 기준이고, 환경이 없으면 모든 기구가 있다고 보고 알려 줍니다. */
 export function subCondition() {
-  const e = S.meta.env || {}, prof = profilesOf(S.meta).active
+  const e = S.meta.env || {}, prof = envFor(S.meta, S.days[dates[S.i]])
   const injuries = Object.keys(e).filter(k => k.startsWith('a_') && e[k]).map(k => k.slice(2))
   const excluded = Object.keys(e).filter(k => k.startsWith('x_') && e[k]).map(k => k.slice(2))
   const base = { level: +e.level >= 2 ? 2 : 1, injuries, excluded }
   if (!prof) return { cond: conditions({ ...base, place: 'gym' }), wanted: [], prof: null }
-  return { cond: conditions({ ...base, available: prof.available, mode: prof.mode }), wanted: prof.wanted, prof }
+  return { cond: conditions({ ...base, available: usableGear(prof), mode: prof.mode }), wanted: prof.wanted, prof }
 }
 
 function subPanel(j, name) {
@@ -110,11 +111,23 @@ function finish() {
   return `<h2>운동 마치기</h2><div class=card id=finish><p class=sub>지금 기록으로는 <b>${STATUS[auto]}</b>에 가까워요.</p><div class="grid status">${['done', 'partial', 'skip'].map(s => `<button class="soft ${now === s ? 'on' : ''}" aria-pressed="${now === s}" data-action="set-status" data-status="${s}">${STATUS[s]}</button>`).join('')}</div><div class=grid>${field('min', '총 운동(분)')}${field('intensity', '힘든 정도(1~10)')}${field('fatigue', '피로도(1~5)')}</div>${field('note', '운동 메모', 'text')}<small>피로도와 반복 수는 다음 증량 제안에 쓰여요.</small></div>`
 }
 
+/** 오늘의 환경: 환경이 둘 이상이면 그날 운동할 곳을 고르고, 그곳에 없는 기구를 쓰는 종목을 알려 줍니다. 계획은 바꾸지 않습니다. */
+function todayEnv() {
+  const { profiles, active } = profilesOf(S.meta), date = dates[S.i]
+  if (!active || !S.day?.items?.length || date < S.today) return ''
+  const prof = envFor(S.meta, S.days[date]), usable = usableGear(prof)
+  const pick = profiles.length > 1 ? `<label class=field>오늘 운동할 곳<select data-action="env-today">${profiles.map(p => `<option value="${esc(p.id)}" ${p.id === prof.id ? 'selected' : ''}>${esc(p.name)}${p.id === active.id ? ' (기본)' : ''}</option>`).join('')}</select></label>` : ''
+  const lacks = S.day.items.map((it, j) => ({ j, name: it.name, slots: missingGear(byName(it.name), usable) })).filter(x => x.slots.length)
+  const warn = lacks.map(x => `<div class=line><div class=grow><b>${esc(x.name)}</b><br><small>${esc(x.slots.map(s => s.map(equipName).join(' 또는 ')).join(', '))} 쓸 수 없음</small></div>${future() ? '' : `<button class="soft small" data-action="sub-open" data-j="${x.j}" data-reason="absent">대체 운동</button>`}</div>`).join('')
+  if (!pick && !warn) return ''
+  return `<div class="card${warn ? ' warn' : ''}">${pick}${warn ? `<p class=sub>${esc(prof.name)}에서는 아래 종목에 필요한 기구를 쓸 수 없어요(없거나 잠시 뺀 기구).</p>${warn}` : `<p class=sub>${esc(prof.name)} 기준으로 대체 운동과 증량 제안을 보여 줘요. 계획은 그대로예요.</p>`}${prof.note ? `<p class=sub>메모 · ${esc(prof.note)}</p>` : ''}</div>`
+}
+
 export function workout(extra, record) {
   const { r, ex, day } = S
   const sug = suggestions()
   const strength = ex.length ? `<div class=row><h2>근력 운동</h2><b id=count>${count()}</b></div>${ex.map((e, j) => exercise(e, j, sug.find(x => x.j === j))).join('')}` : ''
   const cardio = day?.cardio || +r[8] ? `<h2>유산소 · ${r[8]}분</h2><div class=card><p>${esc(r[7])}</p>${future() ? '' : `<div class=grid>${field('cardio', '유산소(분)')}${field('cardioKm', '거리(km)')}</div>`}</div>` : ''
   const notice = future() && day?.type !== 'rest' ? '<p class=muted>예정된 날이에요. 계획만 볼 수 있고, 그날이 되면 기록할 수 있어요.</p>' : ''
-  return `<div class=row><h1>${esc(r[3])}</h1><span class=tag>${esc(r[15])}</span></div><p>${esc(r[13])} · ${esc(r[10])}</p>${notice}<div id=timer class=timer role=timer hidden></div>${r[3] == '휴식' ? '<p class=muted>오늘은 회복하는 날이에요. 가벼운 산책이나 스트레칭은 괜찮아요.</p>' : '<div class=card>' + check('warm', '준비운동 · ' + r[4]) + '</div>'}${strength}${future() ? '' : extra}${cardio}<div class=card>${check('cool', r[9])}<p class=sub>${esc(r[12])}</p></div>${finish()}<button class="soft wide" data-go="7">${icon(8)}달력에서 계획 바꾸기</button>${record}`
+  return `<div class=row><h1>${esc(r[3])}</h1><span class=tag>${esc(r[15])}</span></div><p>${esc(r[13])} · ${esc(r[10])}</p>${notice}${todayEnv()}<div id=timer class=timer role=timer hidden></div>${r[3] == '휴식' ? '<p class=muted>오늘은 회복하는 날이에요. 가벼운 산책이나 스트레칭은 괜찮아요.</p>' : '<div class=card>' + check('warm', '준비운동 · ' + r[4]) + '</div>'}${strength}${future() ? '' : extra}${cardio}<div class=card>${check('cool', r[9])}<p class=sub>${esc(r[12])}</p></div>${finish()}<button class="soft wide" data-go="7">${icon(8)}달력에서 계획 바꾸기</button>${record}`
 }
