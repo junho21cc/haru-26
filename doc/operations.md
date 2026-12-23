@@ -20,14 +20,18 @@
 ### 매주 (5분)
 
 ```bash
+sudo bash /opt/haru/deploy/ubuntu/check.sh
+```
+
+한 번에 점검합니다(읽기만 함): 서비스 3개, 앱 헬스 체크, 디스크 80% 미만, 최신 백업 26시간 이내, VM 밖 복사(켰을 때), 최근 7일 오류 로그. 문제가 있으면 끝에 "확인할 것"과 할 일을 적고 종료 코드 1을 돌려줍니다. 하나씩 보려면:
+
+```bash
 systemctl is-active haru caddy postgresql
 curl -sk https://haru.test/api/v1/health
 df -h /
 ls -lh /var/backups/haru | tail -3
 journalctl -u haru --since "7 days ago" -p err --no-pager | tail -20
 ```
-
-정상: 셋 다 `active`, `{"ok":true,...}`, 디스크 사용 80% 미만, 오늘 날짜 백업 파일, 오류 로그 없음.
 
 ### 매달
 
@@ -81,6 +85,28 @@ sudo -u postgres dropdb haru_restore_test
 - 초대 코드는 가입 후 바꾸기.
 - 외부 공개(포트포워딩, 터널)는 사용자 승인 없이 하지 않음.
 
-## 6. 앞으로 (7단계)
+## 6. 백업 VM 밖 복사와 자동 점검 (7단계, 2026-12-23)
 
-헬스 체크 실패·디스크 80% 알림(이메일 대신 Windows 작업 스케줄러가 헬스 체크), 백업 자동 VM 밖 복사, 로그 보관 정책 문서화.
+스크립트만 저장소에 있고, **적용은 사용자가 합니다**(VM·Windows 설정 변경).
+
+### 백업을 Windows 폴더로 복사 (결정 D13)
+
+1. Windows에 폴더를 만듭니다(예: `D:\haru-backup`). 클라우드 동기화 폴더(OneDrive 등)는 피합니다. 외부로 올라가기 때문입니다.
+2. VMware에서 VM 설정 → 옵션 → 공유 폴더 → 항상 사용, 위 폴더를 이름 `haru-backup`으로 추가합니다.
+3. VM에서 `ls /mnt/hgfs/haru-backup`이 보이는지 확인합니다. 안 보이면 `sudo apt install open-vm-tools` 후 재부팅합니다.
+4. `/etc/haru/haru.env`에 한 줄을 더합니다: `BACKUP_COPY_DIR=/mnt/hgfs/haru-backup`
+5. `sudo bash /opt/haru/deploy/ubuntu/backup.sh` → "VM 밖 복사: …"가 나오면 끝입니다. 이후 매일 백업 때 함께 복사되고, 복사본은 30일 보관합니다.
+
+폴더가 끊기면 백업은 VM 안에 그대로 남고 경고만 출력합니다. `check.sh`가 "VM 밖 복사가 N시간 전"으로 알려 줍니다.
+
+### Windows에서 매시간 헬스 체크
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\windows\check-haru.ps1 -Register
+```
+
+작업 스케줄러에 `haru-health-check`를 등록합니다. 매시간 `https://haru.test/api/v1/health`만 확인하고, 정상 → 실패로 바뀔 때 한 번 알림 창을 띄웁니다(같은 장애로 매시간 뜨지 않음). 실패와 회복은 `%LOCALAPPDATA%\haru-check.log`에 남습니다. 해제는 `-Unregister`.
+
+## 7. 앞으로
+
+로그 보관 정책 문서화, 디스크 80% 알림을 Windows 쪽에서도 받기(지금은 `check.sh`로만 확인).
