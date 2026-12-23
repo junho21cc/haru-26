@@ -9,6 +9,7 @@ import { currentTarget } from '../domain/profile.js'
 import { txns, cats } from '../actions/ledger.js'
 import { esc } from './html.js'
 import { coachCard } from './coach-view.js'
+import { weeklyReport, reportText } from '../domain/report.js'
 
 const pct = x => (x === null ? '—' : Math.round(x * 100) + '%')
 const n1 = x => (Math.round(x * 10) / 10).toLocaleString('ko-KR')
@@ -56,7 +57,19 @@ ${how('평균 섭취 = 기록을 마친 날의 섭취 합 ÷ 그 일수. 일부�
     return `<div class=card><div class=row><b>${name}</b><small>기록 ${b.points.length}일</small></div><p>${md(b.first[0])} ${n1(b.first[1])}${unit}${b.points.length > 1 ? ` → ${md(b.last[0])} ${n1(b.last[1])}${unit} <b>(${b.change > 0 ? '+' : ''}${n1(b.change)})</b>` : ''}</p>${k === 'kg' ? `<p class=sub>${b.trend === null ? `최근 7일 측정 ${b.recentCount}회 · 3회 이상이면 추세를 보여 줘요` : `최근 7일 평균 ${n1(b.trend)}kg`}</p>` : ''}${chart(b.points, range)}<details><summary>표로 보기</summary>${b.points.map(([d, v]) => `<p class=sub>${md(d)} · ${n1(v)}${unit}</p>`).join('')}</details>${k === 'fatKg' ? how('체지방량 = 체중 × 체지방률 ÷ 100. 같은 날 두 값이 모두 있을 때만 계산해요.') : ''}</div>`
   }).join('')
 
-  return `<h1>나의 변화</h1>${coachCard(planOf)}${picker}<p class=sub>${md(range[0])} ~ ${md(range[1])} · ${span}일</p>${work}${food}${money}<h2>몸</h2>${goalCard}${bodies}<p class=sub>그래프는 측정 간격이 7일을 넘으면 선을 끊어 기록이 없는 구간을 보여 줘요.</p>${tail}`
+  return `<h1>나의 변화</h1>${coachCard(planOf)}${weekCard()}${picker}<p class=sub>${md(range[0])} ~ ${md(range[1])} · ${span}일</p>${work}${food}${money}<h2>몸</h2>${goalCard}${bodies}<p class=sub>그래프는 측정 간격이 7일을 넘으면 선을 끊어 기록이 없는 구간을 보여 줘요.</p>${tail}`
+}
+
+const weekly = () => weeklyReport(ctx(), { planOf, txns: txns(), cats: cats() })
+/** 지난주 돌아보기 복사용 글 */
+export const weekText = () => reportText(weekly(), { withBody: S.health })
+
+/** 지난주(월~일)를 지지난주와 비교. 접어 두고, 펼치면 복사할 글을 그대로 보여 줍니다. */
+function weekCard() {
+  const r = weekly()
+  if (r.empty) return ''
+  return `<details class=card ${S.weekOpen ? 'open' : ''}><summary>지난주 돌아보기 · ${md(r.cur[0])}~${md(r.cur[1])}</summary><div class=note>${esc(reportText(r, { withBody: S.health }))}</div>
+<label class=ask><input type=checkbox data-action="health" ${S.health ? 'checked' : ''}>체중 포함</label><button class="soft wide" data-action="copy-week">글로 복사</button></details>`
 }
 
 const list = ([a, b]) => dates.filter(d => d >= a && d <= b && d <= S.today)
