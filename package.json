@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "test:e2e": "playwright test"
   },
   "engines": {
     "node": ">=22"
@@ -14,6 +15,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
-    "@electric-sql/pglite-socket": "0.3.4"
+    "@electric-sql/pglite-socket": "0.3.4",
+    "@playwright/test": "1.66.1"
   }
 }

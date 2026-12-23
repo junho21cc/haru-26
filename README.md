@@ -32,6 +32,7 @@ Node 22 이상이 필요합니다.
 ```sh
 npm install
 npm test                      # 단위 테스트(node:test)
+npm run test:e2e              # 브라우저 자동 테스트(Playwright). 처음 한 번 npx playwright install chromium
 node server/dev.js 8096       # 개발 서버: 앱 + API + 메모리 DB(PGlite). 운영 DB와 분리된 테스트 데이터
 ```
 
