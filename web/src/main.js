@@ -26,6 +26,7 @@ import * as FV from './ui/food-view.js'
 import { MEALS, MAX_SETS, copyMeals } from './domain/log.js'
 import * as FA from './actions/food.js'
 import * as LA from './actions/ledger.js'
+import * as SV from './ui/stats-view.js'
 import * as BA from './actions/budget.js'
 import * as IA from './actions/inventory.js'
 import * as MA from './actions/meals.js'
@@ -217,6 +218,7 @@ document.addEventListener('click', e => {
   const actions = {
     backup, 'backup-legacy': backupLegacy, print: () => window.print(),
     share, 'copy-report': () => copy(V.report()),
+    'copy-week': () => copy(SV.weekText()),
     'copy-extra': () => { const t = V.extraText(); t ? copy(t) : toast('수행 기록을 먼저 입력하세요.') },
     transfer: () => copy(V.transferText(+el.dataset.n)),
     'save-target': () => saveTarget('auto'), 'save-manual': () => saveTarget('manual'),
@@ -418,7 +420,7 @@ document.addEventListener('change', e => {
     case 'pick-date': if (dates.includes(el.value)) go(S.tab, dates.indexOf(el.value)); break
     case 'extra': setDay('extra', el.value); $('#optionbody').innerHTML = V.optionBody(); break
     case 'family-month': go(5, dates.findIndex((d, j) => mon(j) == +el.value)); break
-    case 'health': S.health = el.checked; $('#report').textContent = V.report(); break
+    case 'health': S.health = el.checked; if ($('#report')) $('#report').textContent = V.report(); else { S.weekOpen = true; renderKeep() } break
     case 'restore': restore(el); break
     case 'scope': S.scope = el.value; break
     case 'env-use': useProfile(el.value); break

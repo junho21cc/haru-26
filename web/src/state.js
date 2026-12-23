@@ -16,7 +16,7 @@ export const S = {
   items: {},     // 엔티티 문서 { '{종류}:{id}': { 필드: 값 } } (domain/entities.js)
   versions: [],  // 기존 계획을 포함한 버전 목록
   sys: {},       // 스키마 버전, 이전 정보
-  today: '', start: 0, i: 0, tab: 0, health: false,
+  today: '', start: 0, i: 0, tab: 0, health: false, weekOpen: false,
   saveState: 'saved',
   // 계획 화면
   planMode: 'calendar', calMonth: '', pick: '', swapFrom: '', pending: [], scope: 'day', reco: null, draftPreview: false,
