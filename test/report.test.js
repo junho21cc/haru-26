@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lastWeeks, weeklyReport, reportText } from '../web/src/domain/report.js'
+import { lastWeeks, weeklyReport, reportText, weeklyTrend } from '../web/src/domain/report.js'
 
 const dates = Array.from({ length: 28 }, (_, i) => new Date(Date.UTC(2027, 0, 4 + i)).toISOString().slice(0, 10)) // 월요일 1/4부터
 const strength = { type: 'strength', items: [{ name: '레그프레스', sets: 2 }] }, rest = { type: 'rest', items: [] }
@@ -31,4 +31,15 @@ test('지난주: 계획 시작 전이면 비어 있고, 첫 주는 비교 없이
   const first = weeklyReport({ dates, dayOf, days: { '2027-01-04': { status: 'done' } }, today: '2027-01-12' }, more)
   assert.equal(first.before, null)
   assert.ok(!reportText(first).includes('지지난주'))
+})
+
+test('주별 추이: 계획 시작 뒤 마친 주만, 오래된 주부터, 값이 없으면 null', () => {
+  const days = { '2027-01-04': { status: 'done' }, '2027-01-11': { status: 'done' }, '2027-01-13': { status: 'done' }, '2027-01-15': { status: 'done' } }
+  const txns = [{ date: '2027-01-12', amount: 12000, cat: 'f', type: 'out' }]
+  const t = weeklyTrend({ dates, dayOf, days, today: '2027-01-27' }, { ...more, txns, cats: [{ id: 'f', name: '식비', food: true }] })
+  assert.deepEqual(t.map(w => w.from), ['2027-01-04', '2027-01-11', '2027-01-18'], '이번 주(1/25~)와 계획 전 주는 뺌')
+  assert.deepEqual(t.map(w => Math.round(w.attendance * 100)), [33, 100, 0])
+  assert.equal(t[0].kcal, null, '식단 기록을 마친 날 없음')
+  assert.equal(t[0].food, null, '거래 없음')
+  assert.deepEqual(weeklyTrend({ dates, dayOf, days, today: '2027-01-13' }, more), [], '마친 주가 하나뿐이면 비움')
 })
