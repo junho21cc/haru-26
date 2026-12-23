@@ -9,7 +9,7 @@ import { currentTarget } from '../domain/profile.js'
 import { txns, cats } from '../actions/ledger.js'
 import { esc } from './html.js'
 import { coachCard } from './coach-view.js'
-import { weeklyReport, reportText } from '../domain/report.js'
+import { weeklyReport, reportText, weeklyTrend } from '../domain/report.js'
 
 const pct = x => (x === null ? '—' : Math.round(x * 100) + '%')
 const n1 = x => (Math.round(x * 10) / 10).toLocaleString('ko-KR')
@@ -57,7 +57,7 @@ ${how('평균 섭취 = 기록을 마친 날의 섭취 합 ÷ 그 일수. 일부�
     return `<div class=card><div class=row><b>${name}</b><small>기록 ${b.points.length}일</small></div><p>${md(b.first[0])} ${n1(b.first[1])}${unit}${b.points.length > 1 ? ` → ${md(b.last[0])} ${n1(b.last[1])}${unit} <b>(${b.change > 0 ? '+' : ''}${n1(b.change)})</b>` : ''}</p>${k === 'kg' ? `<p class=sub>${b.trend === null ? `최근 7일 측정 ${b.recentCount}회 · 3회 이상이면 추세를 보여 줘요` : `최근 7일 평균 ${n1(b.trend)}kg`}</p>` : ''}${chart(b.points, range)}<details><summary>표로 보기</summary>${b.points.map(([d, v]) => `<p class=sub>${md(d)} · ${n1(v)}${unit}</p>`).join('')}</details>${k === 'fatKg' ? how('체지방량 = 체중 × 체지방률 ÷ 100. 같은 날 두 값이 모두 있을 때만 계산해요.') : ''}</div>`
   }).join('')
 
-  return `<h1>나의 변화</h1>${coachCard(planOf)}${weekCard()}${picker}<p class=sub>${md(range[0])} ~ ${md(range[1])} · ${span}일</p>${work}${food}${money}<h2>몸</h2>${goalCard}${bodies}<p class=sub>그래프는 측정 간격이 7일을 넘으면 선을 끊어 기록이 없는 구간을 보여 줘요.</p>${tail}`
+  return `<h1>나의 변화</h1>${coachCard(planOf)}${weekCard()}${trendCard()}${picker}<p class=sub>${md(range[0])} ~ ${md(range[1])} · ${span}일</p>${work}${food}${money}<h2>몸</h2>${goalCard}${bodies}<p class=sub>그래프는 측정 간격이 7일을 넘으면 선을 끊어 기록이 없는 구간을 보여 줘요.</p>${tail}`
 }
 
 const weekly = () => weeklyReport(ctx(), { planOf, txns: txns(), cats: cats() })
@@ -99,6 +99,33 @@ ${how('가계부의 결제액이에요. 식비 대분류(장보기·외식·배�
   const stock = cost || st.value || st.lossCount || pr.length ? `<h2>재고와 식단 비용</h2><div class=card>${cost}<div class=row><b>지금 재고 가치</b><b>${won(st.value)}</b></div><div class=row><b>버린·잃어버린 원가</b><b>${won(st.loss)}</b></div><p class=sub>이 기간 ${st.lossCount}건${st.lossUnknown ? ` · 금액 모름 ${st.lossUnknown}건` : ''}</p>${run}${price}
 ${how('식단 비용은 재고에서 먹은 묶음의 단가로 계산한 원가예요. 가계부 식비(결제액)와 더하지 않아요. 끼니 = 날짜와 끼니의 한 쌍이고, 끼니를 정하지 않은 음식은 그날 한 끼로 셉니다. 재고 가치 = 남은 수량 × 묶음 단가. 버린 원가 = 버림·분실 기록 × 묶음 단가. 곧 떨어질 날 = 남은 양 ÷ 최근 14일 하루 평균 소비이고, 최근 소비 기록이 3번 이상인 식재료만 보여 줘요. 가격은 식품의 단위 환산으로 g을 구해 계산해요.')}</div>` : ''
   return nutri + spend + stock
+}
+
+/** 주별 추이: 지난 8주의 출석률·평균 섭취·식비 막대. 값이 없는 주는 빈칸(—)으로 두고 0과 구분합니다. */
+function trendCard() {
+  const t = weeklyTrend(ctx(), { planOf, txns: txns(), cats: cats() })
+  if (!t.length) return ''
+  const rows = [['attendance', '운동 출석률', pct, 1], ['kcal', '평균 섭취', x => n0(x) + 'kcal'], ['food', '식비', won]]
+  const graphs = rows.map(([k, name, f, max]) => {
+    const vs = t.map(w => w[k]), have = vs.filter(v => v !== null)
+    if (!have.length) return `<div class=trend><b>${name}</b><p class=sub>지난 ${t.length}주 동안 기록이 없어요.</p></div>`
+    return `<div class=trend><div class=row><b>${name}</b><small>지난주 ${vs.at(-1) === null ? '—' : f(vs.at(-1))}</small></div>${bars(t, vs, f, max ?? Math.max(...have))}</div>`
+  }).join('')
+  const table = `<details class=how><summary>표로 보기</summary><div class=scroll><table><thead><tr><th>주</th>${rows.map(r => `<th>${r[1]}</th>`).join('')}</tr></thead><tbody>${t.map(w => `<tr><td>${md(w.from)}~</td>${rows.map(([k, , f]) => `<td>${w[k] === null ? '—' : f(w[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class=sub>평균 섭취는 식단 기록을 마친 날만, 식비는 지출 기록의 식비 분류만 더해요. 기록이 없는 주는 —로 두고 0으로 세지 않아요.</p></details>`
+  return `<h2>주별 추이</h2><div class=card>${graphs}${table}</div>`
+}
+
+/** 막대그래프. 마지막 막대(지난주)를 진하게, 값이 없는 주는 점선 칸. */
+function bars(weeks, vs, f, max) {
+  const n = weeks.length, w = 304 / n, top = 14, h = 58
+  const cells = vs.map((v, i) => {
+    const x = Math.round((8 + i * w + w * 0.18) * 10) / 10, bw = Math.round(w * 0.64 * 10) / 10, cx = Math.round((8 + i * w + w / 2) * 10) / 10
+    const label = `<text x="${cx}" y="94" text-anchor="middle" font-size="9" fill="#5b6b63">${+weeks[i].from.slice(5, 7)}/${+weeks[i].from.slice(8)}</text>`
+    if (v === null) return `<rect x="${x}" y="${top + h - 6}" width="${bw}" height="6" fill="none" stroke="#c9d3cc" stroke-dasharray="2 2"/>${label}`
+    const bh = max > 0 ? Math.max(2, Math.round(v / max * h * 10) / 10) : 2
+    return `<rect x="${x}" y="${top + h - bh}" width="${bw}" height="${bh}" rx="2" fill="${i === n - 1 ? '#155641' : '#7fb79c'}"><title>${md(weeks[i].from)}~ ${f(v)}</title></rect>${label}`
+  }).join('')
+  return `<svg class=chart viewBox="0 0 320 100" role="img" aria-label="주별 막대그래프 ${n}주"><path d="M0 72H320" stroke="#e3e9df"/>${cells}</svg>`
 }
 
 /** 기간 전체를 가로축으로 쓰고, 7일 넘게 빈 구간은 선을 잇지 않습니다. */

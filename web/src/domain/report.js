@@ -46,6 +46,22 @@ export function weeklyReport(c, more) {
   return { cur, prev, now, before, empty, notes }
 }
 
+/**
+ * 주별 추이: 지난주까지 마친 주 n개(오래된 주부터). 계획 시작 전 주는 빼고, 2주보다 적으면 빈 배열.
+ * 각 주 { from, to, attendance, kcal, food } (값이 없으면 null: 계획 운동일 없음·식단 기록을 마친 날 없음·식비 거래 없음)
+ */
+export function weeklyTrend(c, more, n = 8) {
+  if (!c.dates.length) return []
+  const { cur } = lastWeeks(c.today), out = []
+  for (let k = n - 1; k >= 0; k--) {
+    const from = addDays(cur[0], -7 * k), to = addDays(from, 6)
+    if (to < c.dates[0]) continue
+    const w = week(c, [from, to], more)
+    out.push({ from, to, attendance: w.attendance, kcal: w.kcal, food: w.food })
+  }
+  return out.length >= 2 ? out : []
+}
+
 const pct = x => (x === null || x === undefined ? '—' : Math.round(x * 100) + '%')
 const n0 = x => (x === null || x === undefined ? '—' : Math.round(x).toLocaleString('ko-KR'))
 const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`

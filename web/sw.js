@@ -2,7 +2,7 @@
 // 온라인이면 항상 새 파일을 먼저 받고, 실패할 때만 보관본을 씁니다.
 // FILES에는 web/src의 모든 파일을 넣습니다. 설치 직후 처음 열 때 받은 모듈은 서비스 워커가 아직 보관하지 못해,
 // 목록에 없으면 다음 오프라인 실행에서 앱이 열리지 않을 수 있습니다(test/sw.test.js가 확인).
-const CACHE = 'haru-v37'
+const CACHE = 'haru-v38'
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'src/styles.css', 'src/config.js', 'src/main.js', 'src/state.js',
   'src/data/plan-2027.js', 'src/domain/dates.js', 'src/domain/records.js', 'src/domain/migrate.js', 'src/storage/store.js', 'src/storage/files.js', 'src/domain/receipt.js',
   'src/domain/nutrition.js', 'src/domain/screening.js', 'src/domain/profile.js', 'src/domain/data.js', 'src/domain/life.js', 'src/domain/entities.js', 'src/actions/context.js', 'src/actions/items.js', 'src/actions/environment.js', 'src/actions/food.js', 'src/domain/food.js', 'src/actions/ledger.js', 'src/domain/ledger.js', 'src/ui/money-view.js', 'src/actions/budget.js', 'src/domain/budget.js', 'src/actions/inventory.js', 'src/domain/inventory.js', 'src/ui/inventory-view.js', 'src/domain/equipment.js', 'src/domain/text.js', 'src/domain/exercises.js', 'src/domain/plan.js', 'src/domain/log.js', 'src/domain/stats.js', 'src/domain/progress.js', 'src/domain/recommend.js',
