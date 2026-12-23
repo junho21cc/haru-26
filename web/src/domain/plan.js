@@ -210,6 +210,22 @@ export function applyEdits(versions, edits, { today, records, at = today }) {
   return { v: nextV(versions), at, start, source: 'edit', name: base?.name || '내 계획', days, ...(base?.env ? { env: base.env } : {}) }
 }
 
+/**
+ * 마지막 버전을 되돌린 새 버전(맞춤 제안으로 바꾼 계획 되돌리기). 바뀐 날은 그 전 버전의 계획으로 돌아가고,
+ * 지난 날과 운동을 기록한 날은 지금 그대로 둡니다. 마지막 버전이 source가 아니거나 되돌릴 날이 없으면 null.
+ */
+export function revertLast(versions, { today, records, at = today, source = 'coach' }) {
+  const last = versions.at(-1)
+  if (versions.length < 2 || last.source !== source) return null
+  const prev = versions.slice(0, -1)
+  const from = last.start > today ? last.start : today
+  const dates = timeline(versions).filter(d => d >= from)
+  if (!dates.length) return null
+  const days = dates.map(d => clone((editable(d, today, records) ? resolve(prev, d) : resolve(versions, d))?.day) || { type: 'rest', title: '휴식', items: [], cardio: null })
+  const base = resolve(prev, dates[0])?.version
+  return { v: nextV(versions), at, start: dates[0], source: 'revert', name: base?.name || last.name, days, ...(base?.env ? { env: base.env } : {}) }
+}
+
 /** 새 계획을 시작일부터 적용하는 버전 */
 export const planVersion = (versions, draft, at, source) =>
   ({ v: nextV(versions), at, start: draft.start, source, name: draft.name || '내 계획', days: expand(draft), ...(draft.env ? { env: draft.env } : {}), ...(draft.recoId ? { reco: draft.recoId } : {}) })

@@ -14,9 +14,12 @@ import { bind } from './actions/context.js'
 import { setProfile, addProfile, useProfile, deleteProfile, duplicateProfile } from './actions/environment.js'
 import { profilesOf, envFor } from './domain/equipment.js'
 import * as RL from './domain/reco-log.js'
+import * as CV from './ui/coach-view.js'
+import { applyText, adjustedTarget } from './domain/coach.js'
+import { targetOn } from './domain/insights.js'
 import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
-import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord, checkUntil } from './domain/plan.js'
+import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord, checkUntil, revertLast } from './domain/plan.js'
 import { josa } from './domain/text.js'
 import { evaluate } from './domain/profile.js'
 import { num, lastSets } from './domain/records.js'
@@ -301,6 +304,13 @@ document.addEventListener('click', e => {
     'meal-put': () => FA.putMeal(el.dataset.key),
     'coach-dismiss': () => { setMeta('coachDismissed', { ...(S.meta.coachDismissed || {}), [el.dataset.id]: el.dataset.sig }); renderKeep() },
     'coach-reset': () => { setMeta('coachDismissed', null); renderKeep() },
+    'coach-apply': () => coachApply(el.dataset.id),
+    'plan-revert': () => {
+      const next = revertLast(S.versions, { today: S.today, records: S.days })
+      const n = next ? diff(S.versions, next).length : 0
+      if (!n) return toast('되돌릴 앞으로의 계획이 없어요.')
+      if (confirm(`맞춤 제안으로 바꾸기 전 계획으로 되돌린 새 버전을 만들까요?\n바뀌는 날: ${n}일. 지난 날짜와 운동을 기록한 날은 그대로예요.`)) savePlan(next, '맞춤 제안 전 계획으로 되돌렸어요.')
+    },
     'rc-edit': () => { RA.edit(el.dataset.key); renderKeep() },
     'rc-close': () => { RA.close(); renderKeep() },
     'rc-line-add': () => { recipeInputs(); RA.addLine($('#rc-food').value, $('#rc-amount').value, $('#rc-unit').value); renderKeep() },
@@ -946,6 +956,32 @@ function swapAll(j, name, until = '') {
   S.subst = null
   const tail = until ? ` ${+until.slice(5, 7)}월 ${+until.slice(8)}일 뒤에는 원래대로예요.` : ''
   savePlan(next, (todayOpen ? `오늘부터 ${josa(name, '으로')} 바꿨어요.` : `오늘은 ${josa(name, '으로')}, 내일부터 계획도 바꿨어요.`) + tail)
+}
+
+/** 맞춤 제안의 바꾸기: 미리보기를 확인하면 새 계획 버전이나 새 목표를 만들고, 그 제안은 다시 띄우지 않습니다. */
+function coachApply(id) {
+  const t = CV.tipNow(planOf, id), a = t?.apply
+  if (!a) { renderKeep(); return toast('기록이 바뀌어 이 제안은 더 이상 맞지 않아요.') }
+  const settle = () => setMeta('coachDismissed', { ...(S.meta.coachDismissed || {}), [t.id]: t.sig })
+  if (a.type === 'rest-weekday') {
+    let next = null
+    try { next = applyEdits(S.versions, [{ op: 'rest', date: a.date, scope: 'after' }], { today: S.today, records: S.days }) } catch { next = null }
+    const n = next ? diff(S.versions, next).length : 0
+    if (!n) return toast('앞으로 바꿀 계획이 없어요.')
+    if (!confirm(`${applyText(a)}\n바뀌는 날: ${n}일`)) return
+    next.source = 'coach'
+    settle()
+    return savePlan(next, `${'월화수목금토일'[a.weekday]}요일을 쉬는 날로 바꾼 새 계획을 만들었어요.`)
+  }
+  if (a.type === 'kcal') {
+    const cur = targetOn(S.meta.targets || [], S.today)
+    if (!cur || cur.kcal !== a.from) return toast('목표가 이미 바뀌어 이 제안은 적용할 수 없어요.')
+    if (!confirm(applyText(a))) return
+    setMeta('targets', [...S.meta.targets, adjustedTarget(cur, a, S.today)])
+    settle()
+    toast(`목표 열량을 ${a.to.toLocaleString('ko-KR')}kcal로 바꿨어요.`)
+    renderKeep()
+  }
 }
 
 function runRecommend() {

@@ -1,7 +1,7 @@
 // 맞춤 제안 (domain/coach.js). 기록·금액은 테스트용 가상 값입니다.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { coach, weightTrend, weekdayAttendance, mealAdherence, visibleTips } from '../web/src/domain/coach.js'
+import { coach, weightTrend, weekdayAttendance, mealAdherence, visibleTips, nextMonday, applyText, adjustedTarget, KCAL_FLOOR } from '../web/src/domain/coach.js'
 import { addDays, weekday } from '../web/src/domain/dates.js'
 
 const TODAY = '2027-02-01' // 월. 범위 2027-01-04(월) ~ 2027-01-31(일)
@@ -92,4 +92,53 @@ test('거절한 제안은 같은 조건이면 숨기고, 조건이 바뀌면 다
   const tips = [{ id: 'workout-day', sig: 'workout-day:4' }, { id: 'protein', sig: 'protein:5' }]
   assert.deepEqual(visibleTips(tips, { 'workout-day': 'workout-day:4' }).map(t => t.id), ['protein'])
   assert.equal(visibleTips(tips, { 'workout-day': 'workout-day:2' }).length, 2)
+})
+
+test('재조정: 자주 놓친 요일을 다음 주부터 쉬는 날로 (주 3일 이상일 때만)', () => {
+  assert.equal(nextMonday('2027-02-01'), '2027-02-08', '월요일이면 다음 주 월요일')
+  assert.equal(nextMonday('2027-02-03'), '2027-02-08')
+  const days = fill(d => { const w = weekday(d); if (w === 0) return { status: 'done' }; if (w === 2) return { status: d < '2027-01-18' ? 'skip' : 'done' }; if (w === 4) return { status: 'skip' }; return null })
+  const t = coach(base(days)).tips.find(t => t.id === 'workout-day')
+  assert.deepEqual(t.apply, { type: 'rest-weekday', weekday: 4, from: '2027-02-08', date: '2027-02-12' })
+  assert.match(applyText(t.apply), /^2월 12일\(금\)부터 금요일을 쉬는 날로/)
+  // 주 2일(월·금) 계획이면 더 줄이지 않음
+  const twoDays = d => ([0, 4].includes(weekday(d)) ? { type: 'strength', items: [{ name: '스쿼트', sets: 2 }] } : { type: 'rest', items: [] })
+  const d2 = fill(d => { const w = weekday(d); if (w === 0) return { status: d < '2027-01-18' ? 'skip' : 'done' }; if (w === 4) return { status: 'skip' }; return null })
+  const t2 = coach(base(d2, {}, { dayOf: twoDays })).tips.find(t => t.kind === '운동')
+  assert.ok(t2, '제안은 보임')
+  assert.equal(t2.apply, undefined, '바꾸기는 없음')
+})
+
+test('재조정: 열량 바꾸기 값과 하한, 새 목표는 열량만 바뀜', () => {
+  const meta = { goal: { type: 'fatLoss' }, targets: [{ at: '2026-12-01', source: 'auto', kcal: 1800, protein: 120 }] }
+  const fast = fill(d => ({ foodDone: true, kg: d <= '2027-01-10' ? '80' : d >= '2027-01-25' ? '76' : '' }))
+  assert.deepEqual(coach(base(fast, meta)).tips.find(t => t.id === 'kcal-up').apply, { type: 'kcal', from: 1800, to: 1950 })
+  const flat = fill(() => ({ foodDone: true, kg: '80' }))
+  assert.deepEqual(coach(base(flat, meta)).tips.find(t => t.id === 'kcal-flat').apply, { type: 'kcal', from: 1800, to: 1700 })
+  const low = { ...meta, targets: [{ at: '2026-12-01', kcal: KCAL_FLOOR + 50 }] }
+  const tip = coach(base(flat, low)).tips.find(t => t.id === 'kcal-flat')
+  assert.ok(tip && tip.apply === undefined, '하한 아래로는 바꾸기 없음')
+  const next = adjustedTarget(meta.targets[0], { type: 'kcal', from: 1800, to: 1700 }, TODAY)
+  assert.deepEqual(next, { kcal: 1700, protein: 120, at: TODAY, source: 'coach', from: { at: '2026-12-01', kcal: 1800 } })
+  assert.match(applyText({ type: 'kcal', from: 1800, to: 1700 }), /1,800 → 1,700kcal/)
+})
+
+test('재조정 되돌리기: 마지막 버전이 맞춤 제안일 때만, 지난 날·기록한 날은 그대로', async () => {
+  const { applyEdits, revertLast, resolve } = await import('../web/src/domain/plan.js')
+  const wk = d => (weekday(d) === 2 ? { type: 'cardio', title: '유산소', items: [], cardio: { min: 30 } } : { type: 'rest', title: '휴식', items: [], cardio: null })
+  const v1 = { v: 1, at: '2027-01-01', start: '2027-01-04', source: 'recommend', name: '내 계획', days: Array.from({ length: 56 }, (_, i) => wk(addDays('2027-01-04', i))) }
+  const today = '2027-02-01'
+  const v2 = applyEdits([v1], [{ op: 'rest', date: '2027-02-10', scope: 'after' }], { today, records: {} })
+  v2.source = 'coach'
+  const versions = [v1, v2]
+  assert.equal(resolve(versions, '2027-02-17').day.type, 'rest')
+  assert.equal(revertLast([v1], { today, records: {} }), null, '버전 하나면 없음')
+  assert.equal(revertLast([v1, { ...v2, source: 'edit' }], { today, records: {} }), null, '맞춤 제안이 아니면 없음')
+  const records = { '2027-02-17': { w0: '20' } }
+  const v3 = revertLast(versions, { today, records })
+  assert.equal(v3.source, 'revert')
+  const after = [...versions, v3]
+  assert.equal(resolve(after, '2027-02-10').day.type, 'cardio')
+  assert.equal(resolve(after, '2027-02-17').day.type, 'rest', '기록한 날은 그대로')
+  assert.equal(resolve(after, '2027-02-24').day.type, 'cardio')
 })
