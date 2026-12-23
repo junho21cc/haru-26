@@ -172,5 +172,5 @@ function saved() {
     const { energy } = screen(30, S.meta.health)
     return energy === 'hidden' ? '' : '<div class=card><p class=sub>이전에 확정한 자동 목표는 건강 확인 결과에 따라 지금은 쓰지 않아요.</p></div>'
   }
-  return `<div class=card><b>확정한 목표</b><p class=sub>${esc(t.at)}부터 · ${t.source === 'manual' ? '직접 입력' : '자동 계산(' + esc(t.version) + ')'}</p><p>${macros(t)}</p>${list.length > 1 ? `<details><summary>이전 목표 ${list.length - 1}개</summary>${list.slice(0, -1).reverse().map(o => `<p class=sub>${esc(o.at)} · ${macros(o)}</p>`).join('')}</details>` : ''}</div>`
+  return `<div class=card><b>확정한 목표</b><p class=sub>${esc(t.at)}부터 · ${t.source === 'manual' ? '직접 입력' : t.source === 'coach' ? `맞춤 제안으로 바꿈(${(t.from?.kcal || 0).toLocaleString('ko-KR')} → ${t.kcal.toLocaleString('ko-KR')}kcal)` : '자동 계산(' + esc(t.version) + ')'}</p><p>${macros(t)}</p>${list.length > 1 ? `<details><summary>이전 목표 ${list.length - 1}개</summary>${list.slice(0, -1).reverse().map(o => `<p class=sub>${esc(o.at)} · ${macros(o)}</p>`).join('')}</details>` : ''}</div>`
 }

@@ -13,7 +13,7 @@ import { addDays, weekday, WEEKDAYS } from '../domain/dates.js'
 import { esc, icon } from './html.js'
 
 const TYPE = { strength: '근력', cardio: '유산소', rest: '휴식' }
-const SOURCE = { [LEGACY]: '기존 계획', edit: '달력에서 바꿈', recommend: '추천', manual: '직접 작성', substitute: '대체 운동으로 바꿈' }
+const SOURCE = { [LEGACY]: '기존 계획', edit: '달력에서 바꿈', recommend: '추천', manual: '직접 작성', substitute: '대체 운동으로 바꿈', coach: '맞춤 제안으로 바꿈', revert: '되돌림' }
 const env = () => S.meta.env || {}
 const draft = () => S.meta.planDraft
 
@@ -87,7 +87,7 @@ function changeList(changes, max = 12) {
 }
 
 function history() {
-  return `<details><summary>계획 버전 ${S.versions.length}개</summary>${[...S.versions].reverse().map(v => `<p class=sub>버전 ${v.v} · ${esc(v.name)} · ${SOURCE[v.source] || esc(v.source)} · ${v.start}부터${v.at ? ' · ' + v.at + ' 확정' : ''}${v.env ? ` · 환경 ${esc(v.env.name || PLACES[v.env.place] || '')}(${MODES[v.env.mode] || ''})` : ''}</p>`).join('')}<p class=sub>새 버전은 시작일부터 적용돼요. 그 전 날짜의 계획과 목표는 바뀌지 않아요.</p></details>`
+  return `<details><summary>계획 버전 ${S.versions.length}개</summary>${[...S.versions].reverse().map(v => `<p class=sub>버전 ${v.v} · ${esc(v.name)} · ${SOURCE[v.source] || esc(v.source)} · ${v.start}부터${v.at ? ' · ' + v.at + ' 확정' : ''}${v.env ? ` · 환경 ${esc(v.env.name || PLACES[v.env.place] || '')}(${MODES[v.env.mode] || ''})` : ''}</p>`).join('')}${S.versions.at(-1)?.source === 'coach' ? `<button class="soft small" data-action="plan-revert">맞춤 제안으로 바꾼 계획 되돌리기</button>` : ''}<p class=sub>새 버전은 시작일부터 적용돼요. 그 전 날짜의 계획과 목표는 바뀌지 않아요.</p></details>`
 }
 
 // ---------- 추천받기 ----------
