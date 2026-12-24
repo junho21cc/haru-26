@@ -37,6 +37,14 @@
 
 CI: GitHub Actions가 PR마다 `npm test`.
 
+
+### 브라우저 자동 테스트 (2026-12-23, `npm run test:e2e`, 3개)
+
+| 파일 | 대상 |
+| --- | --- |
+| `e2e/flows.spec.js` | 가입·기록·새로고침 유지·다른 브라우저 동기화, 오프라인 열기·기록(서비스 워커), 틀린 비밀번호 거부 |
+
+이 PC에서는 2개 통과, 오프라인 1개는 AdGuard가 서비스 워커를 가로채 건너뜀. CI에서 확인합니다([development.md](development.md#브라우저-자동-테스트-playwright)).
 ## 2. 층별 방식
 
 | 층 | 도구 | 원칙 |

@@ -13,3 +13,5 @@ node_modules/
 .wrangler/
 .dev.vars
 .vercel/
+test-results/
+playwright-report/

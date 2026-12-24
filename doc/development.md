@@ -43,6 +43,21 @@ npm test
 - `test/records.test.js`: 날짜, 출석, 백업 알림, 지난 세트 기록
 - `test/views.test.js`: 182일 × 6개 화면을 그려 오류, 값 누락, 인라인 이벤트가 없는지 확인
 - 테스트에는 `test/fixtures.js`의 가상 기록만 쓰고 실제 백업은 커밋하지 않습니다.
+
+### 브라우저 자동 테스트 (Playwright)
+
+```sh
+npx playwright install chromium   # 처음 한 번(테스트용 크롬, 약 150MB)
+npm run test:e2e
+```
+
+`playwright.config.js`가 개발 서버를 포트 8099에 따로 띄웁니다(메모리 DB, 끝나면 사라짐). `e2e/flows.spec.js`가 테스트마다 새 계정을 만들고, 시계를 계획 기간(2027-01-05)으로 고정해 확인합니다. 운영 서버·DB는 쓰지 않습니다.
+
+- 가입 → 체중 기록 → 새로고침해도 남음 → 새 브라우저에서 로그인하면 동기화됨
+- 한 번 연 뒤 오프라인으로 새로고침해도 열리고 기록됨(서비스 워커)
+- 틀린 비밀번호로는 로그인되지 않음
+
+AdGuard처럼 브라우저 통신을 가로채는 프로그램이 있는 PC에서는 서비스 워커 보관이 되지 않아 오프라인 테스트를 건너뜁니다(이유를 출력). CI(GitHub Actions의 `e2e` 작업)에서는 건너뛰지 않으며, 실패하면 추적 파일(`playwright-traces`)을 7일 보관합니다. 단위 테스트와 브라우저 테스트가 모두 통과해야 Pages에 배포합니다.
 - ES 모듈은 `file://`에서 열리지 않으므로 화면 확인은 위의 로컬 서버를 사용합니다.
 - `test/api.test.js`, `test/sync.test.js`: PGlite(WASM PostgreSQL)에 `db/001_init.sql`을 적용하고 로그인, 계정 분리, RLS, 동기화 충돌, 두 기기 흐름을 확인
 - `test/node-server.test.js`: PGlite를 PostgreSQL 서버처럼 띄워(pglite-socket) 마이그레이션 스크립트와 `server/node.js`를 실제 통신(pg 드라이버)으로 확인

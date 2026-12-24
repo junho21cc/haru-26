@@ -12,6 +12,8 @@ on:
       - 'db/**'
       - 'package.json'
       - 'package-lock.json'
+      - 'e2e/**'
+      - 'playwright.config.js'
       - '.github/workflows/pages.yml'
   pull_request:
   workflow_dispatch:
@@ -32,9 +34,27 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  e2e:
+    # 브라우저 자동 테스트: 개발 서버(메모리 DB)로 가입·기록·동기화·오프라인을 확인합니다.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results
+          retention-days: 7
+
   deploy:
     # 테스트가 실패하면 배포하지 않습니다. PR에서는 테스트만 실행합니다.
-    needs: test
+    needs: [test, e2e]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     concurrency:
