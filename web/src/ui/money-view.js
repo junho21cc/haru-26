@@ -1,5 +1,5 @@
 // 생활비 화면: 월 합계·계획 예산, 지출·수입·이체·환불 입력(품목 나누기), 거래 목록, 옛 합계 이전, 계좌·카테고리 관리.
-import { S, P, dates, mon } from '../state.js'
+import { S, P, dates, mon, months, budgetRow } from '../state.js'
 import { num } from '../domain/records.js'
 import { emptyDraft, TXN_TYPES, ACCOUNT_KINDS, periodTotals, byParent, balances, catLabel, legacyTotals, pendingLegacy, lineGap, txnFromDraft, LEGACY_CATS, LEGACY_LABELS } from '../domain/ledger.js'
 import { txns, cats, accs } from '../actions/ledger.js'
@@ -20,18 +20,18 @@ export function monthTotals() {
   return { expense: t.expense + old.expense, income: t.income, byCat, oldExpense: old.expense }
 }
 
-/** 월 합계 카드. 기존 계획 예산(2027년 1~6월)과 비교합니다. 예산 기능은 6-6에서 바뀝니다. */
+/** 월 합계 카드. 기존 계획 예산(계획의 첫 6개월)과 비교합니다. 예산 기능은 6-6에서 바뀝니다. */
 function planTotals() {
-  const a = P.budget[S.m], m = monthTotals(), all = cats(), top = byParent(m.byCat, all)
+  const a = budgetRow(), m = monthTotals(), all = cats(), top = byParent(m.byCat, all)
   const plan = num(a?.[5]), left = plan - m.expense
   // 계획 예산 칸: 장보기·프로틴·헬스장·주거·기타
   const spent = [m.byCat['category:food.grocery'] || 0, m.byCat['category:food.supplement'] || 0, m.byCat['category:health.gym'] || 0, top['category:home'] || 0]
   spent.push(m.expense - spent.reduce((s, x) => s + x, 0))
   const rows = Object.entries(top).filter(([k, v]) => v && all.find(c => c.key === k)?.flow !== 'income').sort((x, y) => y[1] - x[1])
     .map(([k, v]) => `<div class="row line"><span>${esc(catLabel(all, k))}</span><b>${won(v)}</b></div>`).join('')
-  return `<div class=card><small>${a ? esc(a[0]) : ''} 지출 / 계획 예산</small><div class=row><strong>${won(m.expense)}</strong>${plan ? `<b>${won(plan)}</b>` : ''}</div>${bar(m.expense, plan)}
+  return `<div class=card><small>${esc(a[0])} 지출 / 계획 예산</small><div class=row><strong>${won(m.expense)}</strong>${plan ? `<b>${won(plan)}</b>` : ''}</div>${bar(m.expense, plan)}
 ${plan ? `<p>${left < 0 ? '예산 초과' : '남은 예산'} ${won(Math.abs(left))}</p>` : ''}${m.income ? `<p class=sub>수입 ${won(m.income)} · 이체는 합계에 넣지 않아요.</p>` : ''}
-<details><summary>계획 예산 칸별</summary>${LEGACY_LABELS.map((c, k) => `<div class="row line"><b>${c}</b><span>${won(spent[k])} <small>/ ${k == 4 ? '미정' : esc(a?.[k + 1] ?? '-') + '원'}</small></span></div>`).join('')}</details>
+<details><summary>계획 예산 칸별</summary>${LEGACY_LABELS.map((c, k) => `<div class="row line"><b>${c}</b><span>${won(spent[k])} <small>/ ${k == 4 ? '미정' : esc(a[k + 1] || '-') + '원'}</small></span></div>`).join('')}</details>
 ${rows ? `<details open><summary>카테고리별</summary>${rows}</details>` : ''}${m.oldExpense ? `<small>아직 거래로 옮기지 않은 옛 하루 합계 ${won(m.oldExpense)}이 들어 있어요.</small>` : ''}</div>`
 }
 
@@ -133,7 +133,7 @@ function categoriesCard(all) {
 const planRange = () => ({ start: dates[0], end: dates.at(-1) })
 const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`
 /** 계획 예산 행의 달('YYYY-MM') */
-export const planMonths = () => P.budget.map((_, n) => dates.find((_, j) => mon(j) === n)?.slice(0, 7))
+export const planMonths = () => P.budget.map((_, n) => months[n])
 /** 예산 계산에 쓰는 거래: 새 거래 + 아직 옮기지 않은 옛 하루 합계 */
 const budgetTxns = () => [...txns(), ...pendingLegacy(S.days, S.items).map(x => x.fields)]
 /** 날짜가 든 달의 반복 결제 예정 */

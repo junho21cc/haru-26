@@ -792,7 +792,7 @@ erDiagram
 
 | 필드 | 내용 |
 | --- | --- |
-| `v`, `at`, `name`, `source` | 버전 번호, 확정한 날, 이름, 만든 방식(`legacy-2027`·`edit`·`recommend`·`manual`·`substitute`) |
+| `v`, `at`, `name`, `source` | 버전 번호, 확정한 날, 이름, 만든 방식(`legacy-2027`·`edit`·`recommend`·`manual`·`substitute`·`coach`·`revert`·`move`). `move`(시작일 옮기기)는 운동 기록이 없으면 버전을 하나로 합치고, 있으면 남은 계획만 옮긴 버전을 더함. 그사이 쉬는 날에는 `pause: true` |
 | `env` | 추천할 때의 운동 환경 사본 `{ id, name, place, mode, available, wanted }`. 프로필을 고치거나 지워도 그대로. 달력에서 바꾼 버전은 이전 버전의 값을 이어받음 |
 | `start` | 이 버전이 적용되는 첫날. 위 4절의 `effective_from` |
 | `days` | `start`부터의 하루 목록 `{ type, title, items: [{ name, sets, reps }], cardio, legacy? }`. 기존 계획 버전은 저장하지 않고 원본에서 만듦 |

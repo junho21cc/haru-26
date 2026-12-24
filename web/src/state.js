@@ -61,6 +61,7 @@ export function setPlans(stored) {
   S.plans = stored || []
   S.versions = versionsOf(S.plans)
   dates.splice(0, dates.length, ...timeline(S.versions))
+  months.splice(0, months.length, ...new Set(dates.map(d => d.slice(0, 7))))
   for (const k of Object.keys(exByDate)) delete exByDate[k]
   for (const d of dates) refreshEx(d)
 }
@@ -99,4 +100,11 @@ export function select() {
   S.ex = exRows(S.day, dates[i])
 }
 
-export const mon = j => Math.min(5, Number(dates[j].slice(5, 7)) - 1)
+/** 날짜 축에 든 달 ['YYYY-MM']. setPlans()가 채웁니다. */
+export const months = []
+/** j번째 날이 든 달의 순서(0부터) */
+export const mon = j => months.indexOf(dates[j].slice(0, 7))
+/** 그 달의 기존 계획 예산 [달 이름, 장보기, 프로틴, 헬스장, 주거, 합계]. 계획의 n번째 달이 n번째 줄을 쓰고, 그 뒤의 달은 금액이 빈칸입니다. */
+export const budgetRow = (m = S.m) => [`${+months[m].slice(5)}월`, ...(P.budget[m] || Array(6).fill('')).slice(1)]
+/** 가족 요약 "다음 계획"의 meta 키. 2027년 1~6월은 예전 키(plan0~5)를 그대로 씁니다. */
+export const noteKey = (m = S.m) => (/^2027-0[1-6]$/.test(months[m]) ? 'plan' + (+months[m].slice(5) - 1) : 'plan' + months[m].replace('-', ''))

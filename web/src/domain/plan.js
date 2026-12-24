@@ -258,6 +258,50 @@ export function revertLast(versions, { today, records, at = today, source = 'coa
 export const planVersion = (versions, draft, at, source) =>
   ({ v: nextV(versions), at, start: draft.start, source, name: draft.name || '내 계획', days: expand(draft), ...(draft.env ? { env: draft.env } : {}), ...(draft.recoId ? { reco: draft.recoId } : {}) })
 
+// ---------- 시작일 옮기기 ----------
+
+/** 시작일을 오늘에서 이만큼(일)까지 앞뒤로 정할 수 있습니다. */
+export const MOVE_RANGE = 365
+const MAX_DAYS = MAX_WEEKS * 7 + 7 // 저장·백업이 받는 한 버전의 날 수(migrate.js isPlan)
+const PAUSE = () => ({ type: 'rest', title: '휴식', items: [], cardio: null, pause: true })
+const filled = e => Object.values(e || {}).some(v => v !== '' && v !== false && v != null && !(Array.isArray(v) && !v.length))
+const worked = e => hasWorkoutRecord(e) || Object.entries(e || {}).some(([k, v]) => /^(status|min|cardio)$|^(c|swap|sets)\d/.test(k) && v !== '' && v !== false)
+
+/** 오늘 이후 계획이 시작하거나 이어지는 날. 미뤄 둔 쉬는 날(pause)은 건너뜁니다. 없으면 '' */
+export function planStart(versions, today) {
+  const next = timeline(versions).find(d => d >= today && !resolve(versions, d)?.day?.pause)
+  return next && resolve(versions, next)?.day ? next : ''
+}
+
+/**
+ * 계획의 시작일을 start로 옮깁니다. 저장하지 않고 결과만 돌려줍니다.
+ * - 운동 기록이 없고 다른 기록도 새 기간 안에 있으면 계획 전체를 옮깁니다(mode 'all', 버전 하나로 합침).
+ * - 기록이 있으면 지난 날은 그대로 두고, 남은 계획을 start부터 이어 갑니다(mode 'rest'). 그사이는 쉬는 날입니다.
+ * 결과 { mode, plans(새 버전 목록), start, end, week(첫 7일 [{ date, title }]) } 또는 { error }
+ */
+export function movePlan(versions, start, { today, records = {}, at = today }) {
+  if (!DATE.test(start || '') || Number.isNaN(Date.parse(start)) || addDays(start, 0) !== start) return { error: '시작일을 골라 주세요.' }
+  if (Math.abs(daysBetween(today, start)) > MOVE_RANGE) return { error: '시작일은 오늘에서 1년 안으로 골라 주세요.' }
+  if (start === planStart(versions, today)) return { error: '지금 시작일과 같아요.' }
+  const dates = timeline(versions), dayAt = d => clone(resolve(versions, d)?.day) || { type: 'rest', title: '휴식', items: [], cardio: null }
+  const last = versions.at(-1), name = last.source === LEGACY ? '26주 기본 계획' : last.name
+  const version = (from, days) => ({ v: nextV(versions), at, start: from, source: 'move', name, days, ...(last.env ? { env: last.env } : {}) })
+  const trim = list => { const k = list.findIndex(d => !d.pause); return k < 0 ? [] : list.slice(k) }
+  const done = (mode, plans, body) => ({ mode, plans, start, end: addDays(start, body.length - 1), week: body.slice(0, 7).map((d, k) => ({ date: addDays(start, k), title: d.type === 'rest' ? '' : d.title })) })
+
+  const used = Object.keys(records).filter(d => filled(records[d])), body = trim(dates.map(dayAt))
+  const end = addDays(start, body.length - 1)
+  if (body.length && body.length <= MAX_DAYS && !used.some(d => worked(records[d]) || d < start || d > end)) return done('all', [version(start, body)], body)
+
+  if (start < today) return { error: '이미 기록한 날이 있어 지난 날로는 옮길 수 없어요. 오늘이나 그 뒤로 골라 주세요.' }
+  const open = worked(records[today]) ? addDays(today, 1) : today
+  if (start < open) return { error: '오늘 운동을 이미 기록해서 내일부터 옮길 수 있어요.' }
+  const left = trim(dates.filter(d => d >= open).map(dayAt)), gap = daysBetween(open, start)
+  if (!left.length) return { error: '남은 계획이 없어요. 새 계획을 만들어 주세요.' }
+  if (gap + left.length > MAX_DAYS) return { error: '옮기면 계획이 너무 길어져요. 더 이른 날로 골라 주세요.' }
+  return done('rest', [...versions, version(open, [...Array.from({ length: gap }, PAUSE), ...left])], left)
+}
+
 // ---------- 정한 날까지 바꾸기 ----------
 
 /** 대체 운동 "정한 날까지"의 가장 긴 기간(일). 그보다 길면 "앞으로도"를 쓰도록 안내합니다. */
