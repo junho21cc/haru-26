@@ -35,6 +35,13 @@ else
   echo "  안내  VM 밖 복사가 꺼져 있어요 (doc/operations.md 6절)"
 fi
 
+last_test=$(grep ' 성공 ' /var/backups/haru/restore-tests.log 2>/dev/null | tail -1 | cut -d' ' -f1)
+if [ -z "$last_test" ]; then echo "  안내  백업 복원 연습을 아직 안 했어요 (sudo bash /opt/haru/deploy/ubuntu/restore-test.sh)"
+else
+  days=$(( $(age_hours "$(date -d "$last_test" +%s)") / 24 ))
+  if [ "$days" -le 35 ]; then ok "복원 연습 ${days}일 전 성공"; else echo "  안내  복원 연습이 ${days}일 전이에요 (매달 권장: sudo bash /opt/haru/deploy/ubuntu/restore-test.sh)"; fi
+fi
+
 errs=$(journalctl -u haru --since "7 days ago" -p err --no-pager -q 2>/dev/null | wc -l)
 if [ "$errs" -eq 0 ]; then ok "최근 7일 앱 오류 로그 없음"; else bad "최근 7일 앱 오류 로그 ${errs}줄 (journalctl -u haru --since '7 days ago' -p err)"; fi
 

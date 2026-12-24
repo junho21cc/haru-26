@@ -29,3 +29,11 @@ test('Windows 점검 스크립트: UTF-8 BOM(Windows PowerShell 5.1 한글), 헬
   const urls = buf.toString('utf8').match(/https?:\/\/[^\s'"`]+/g)
   assert.deepEqual([...new Set(urls)], ['https://haru.test/api/v1/health'])
 })
+
+test('복원 연습: 운영 DB는 읽기만 하고, 자기가 만든 임시 DB만 지운다', () => {
+  const s = readFileSync(new URL('restore-test.sh', dir), 'utf8').split('\n').filter(l => !/^\s*#/.test(l)).join('\n')
+  const live = [...s.matchAll(/q "\$live" "([^"]*)/g)].map(m => m[1])
+  assert.ok(live.length >= 2 && live.every(x => /^(select|\$rls)/.test(x)), live.join(' | '))
+  assert.deepEqual(s.match(/dropdb \S+/g), ['dropdb "$tmp"'])
+  assert.deepEqual(s.match(/pg_restore .*-d \S+/g), ['pg_restore --exit-on-error -d "$tmp"'])
+})

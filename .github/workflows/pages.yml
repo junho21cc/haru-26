@@ -13,6 +13,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'e2e/**'
+      - 'deploy/ubuntu/**'
       - 'playwright.config.js'
       - '.github/workflows/pages.yml'
   pull_request:
@@ -52,10 +53,18 @@ jobs:
           path: test-results
           retention-days: 7
 
+  restore:
+    # 실제 PostgreSQL에서 백업·복원 연습 스크립트를 가상 기록으로 확인합니다.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo systemctl start postgresql
+      - run: bash e2e/restore.sh
+
   deploy:
     # 테스트가 실패하면 배포하지 않습니다. PR에서는 테스트만 실행합니다.
     needs: [test, e2e]
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
       group: pages
