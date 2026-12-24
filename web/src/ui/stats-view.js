@@ -1,6 +1,6 @@
 // 기간별 통계 화면. 계산은 domain/stats.js, 기준은 doc/requirements.md 4절.
 import { S, dates, ctx, P } from '../state.js'
-import { period, workout, exercises, diet, body, goalProgress, segments } from '../domain/stats.js'
+import { period, workout, exercises, muscles, diet, body, goalProgress, segments } from '../domain/stats.js'
 import { daysBetween } from '../domain/dates.js'
 import { dietFor, slots } from '../domain/meals.js'
 import { nutrition, foodSpending, prices, stockEconomy, intakeCosts } from '../domain/insights.js'
@@ -41,7 +41,7 @@ export function statsView(tail) {
 <div class=row><b>운동 시간</b><b>${n0(w.minutes)}분</b></div><p class=sub>시간을 적은 날 ${w.minuteDays}일</p>
 <div class=row><b>연속 실천</b><b>${w.streak}회</b></div>
 ${how('출석률 = (완료 + 일부 완료) ÷ 지난 계획 운동일. 휴식일은 빼고 미기록은 분모에 넣어요. 오늘은 기록했을 때만 셉니다. 세트 달성률 = 완료·반복을 적은 계획 세트 ÷ 지난 계획 세트. 연속 실천은 계획 운동일을 이어서 해낸 횟수이고, 휴식일은 끊지도 늘리지도 않아요.')}</div>
-${ex.length ? `<div class=card><b>종목별 기록</b><div class=scroll><table><thead><tr><th>종목</th><th>기록일</th><th>최고 중량</th><th>볼륨</th></tr></thead><tbody>${ex.map(e => `<tr><td>${esc(e.name)}</td><td>${e.days}</td><td>${e.best ? n1(e.best) + 'kg' : '맨몸'}</td><td>${e.volume ? n0(e.volume) + 'kg' : e.bodyReps + '회'}</td></tr>`).join('')}</tbody></table></div>${how('볼륨 = Σ(중량 kg × 반복). 중량이 없는 맨몸 세트는 볼륨에서 빼고 반복 수로 보여 줘요. 같은 종목 이름의 기록만 모아요.')}</div>` : ''}`
+${ex.length ? `<div class=card><b>종목별 기록</b><div class=scroll><table><thead><tr><th>종목</th><th>기록일</th><th>최고 중량</th><th>볼륨</th></tr></thead><tbody>${ex.map(e => `<tr><td>${esc(e.name)}</td><td>${e.days}</td><td>${e.best ? n1(e.best) + 'kg' : '맨몸'}</td><td>${e.volume ? n0(e.volume) + 'kg' : e.bodyReps + '회'}</td></tr>`).join('')}</tbody></table></div>${how('볼륨 = Σ(중량 kg × 반복). 중량이 없는 맨몸 세트는 볼륨에서 빼고 반복 수로 보여 줘요. 같은 종목 이름의 기록만 모아요.')}</div>` : ''}${muscleCard(muscles(c, range), span)}`
 
   const food = `<h2>식단</h2><div class=card><div class=row><b>평균 섭취</b><strong>${f.kcal === null ? '—' : n0(f.kcal) + ' kcal'}</strong></div><p class=sub>단백질 ${f.protein === null ? '—' : n0(f.protein) + 'g'} · 기록을 마친 날 ${f.finished}일 / ${f.days}일${f.missing ? ` · 영양값이 빈 음식 ${f.missing}개 제외` : ''}</p>
 <div class=row><b>식단 실천율</b><b>${pct(f.adherence)}</b></div><p class=sub>계획대로 먹은 끼니 ${f.mealsDone} / ${f.meals} · 미기록 끼니 ${f.mealsNone}</p>
@@ -58,6 +58,14 @@ ${how('평균 섭취 = 기록을 마친 날의 섭취 합 ÷ 그 일수. 일부�
   }).join('')
 
   return `<h1>나의 변화</h1>${coachCard(planOf)}${weekCard()}${trendCard()}${picker}<p class=sub>${md(range[0])} ~ ${md(range[1])} · ${span}일</p>${work}${food}${money}<h2>몸</h2>${goalCard}${bodies}<p class=sub>그래프는 측정 간격이 7일을 넘으면 선을 끊어 기록이 없는 구간을 보여 줘요.</p>${tail}`
+}
+
+/** 부위별 운동량. 한 주보다 짧은 기간은 주 평균을 내지 않습니다. */
+function muscleCard(m, span) {
+  if (!m.sets) return ''
+  const max = Math.max(...m.list.map(x => x.sets)), weeks = span / 7, none = m.list.filter(x => !x.sets)
+  const rows = m.list.filter(x => x.sets).map(x => `<tr><td>${x.name}<progress value="${x.sets}" max="${max}" aria-hidden="true"></progress></td><td>${x.sets}</td>${weeks >= 1 ? `<td>${n1(x.sets / weeks)}</td>` : ''}<td>${x.helped || '—'}</td><td>${x.days}</td></tr>`).join('')
+  return `<div class=card id=muscles><b>부위별 운동량</b><div class=scroll><table><thead><tr><th>부위</th><th>세트</th>${weeks >= 1 ? '<th>주 평균</th>' : ''}<th>보조 세트</th><th>한 날</th></tr></thead><tbody>${rows}</tbody></table></div>${none.length ? `<p class=sub>주로 쓴 세트가 없는 부위 · ${none.map(x => x.name).join(', ')}</p>` : ''}${m.other ? `<p class=sub>근육 정보가 없는 종목 ${m.other}세트는 뺐어요.</p>` : ''}${how('완료를 누르거나 반복을 적은 세트를, 그 종목이 주로 쓰는 근육마다 한 세트로 세요. 주로 쓰는 근육이 둘이면 양쪽에 세므로 합이 전체 세트보다 많을 수 있어요. 보조 세트는 함께 쓰는 근육으로 들어간 세트예요. 주 평균 = 세트 ÷ (기간 날 수 ÷ 7). 유산소는 넣지 않아요.')}</div>`
 }
 
 const weekly = () => weeklyReport(ctx(), { planOf, txns: txns(), cats: cats() })

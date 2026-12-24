@@ -22,6 +22,8 @@ export function slots(items = {}, { all = false } = {}) {
   for (const [key, f] of Object.entries(items)) {
     if (!key.startsWith('slot:') || !f) continue
     const id = key.slice(5), base = out.get(id)
+    // 예전 버그로 계획 초안의 칸을 고칠 때 생긴 가짜 끼니(id가 요일 번호 0~6)는 보여 주지 않습니다. 직접 만든 끼니의 id는 이렇게 짧지 않습니다.
+    if (/^[0-6]$/.test(id)) continue
     if (f.deleted) { if (base) out.set(id, { ...base, on: base.base }); else out.delete(id); continue }
     const next = { ...(base || { id, sort: 100, custom: true, on: true }) }
     if (f.name) next.name = f.name

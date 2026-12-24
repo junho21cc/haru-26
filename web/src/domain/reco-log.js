@@ -20,7 +20,7 @@ export function hash(text) {
 }
 
 /** 운동 계획 초안의 비교용 해시. 이름은 빼고 날짜·기간·요일별 종목과 세트만 봅니다. */
-export const planKey = d => hash(JSON.stringify([d.start, +d.weeks, d.level, !!d.progression, d.pattern.map(s => [s.type, s.items.map(i => [i.name, +i.sets || 0, i.reps || '']), s.cardio ? [s.cardio.name, +s.cardio.min] : null])]))
+export const planKey = d => hash(JSON.stringify([d.start, d.end || +d.weeks, d.level, !!d.progression, d.pattern.map(s => [s.type, s.items.map(i => [i.name, +i.sets || 0, i.reps || '', ...(i.kg || i.rest ? [i.kg || 0, i.rest || 0] : [])]), s.cardio ? [s.cardio.name, +s.cardio.min] : null])]))
 
 /** 운동 계획 추천 → 기록 항목. input은 recommend()의 입력, r은 결과(status 'ok') */
 export function planEntry(input, r, at = Date.now()) {

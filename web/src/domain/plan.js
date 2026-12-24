@@ -3,7 +3,8 @@
 // 버전 = { v, at, start, source, name, days }
 //   start부터 그 버전이 적용됩니다. 날짜 d의 계획은 start ≤ d인 가장 새 버전에서 찾습니다.
 //   새 버전은 오늘 이후에만 시작하므로 지난 날짜의 목표는 바뀌지 않습니다.
-// 하루 = { type: 'strength' | 'cardio' | 'rest', title, items: [{ name, sets, reps }], cardio: { name, min } | null, legacy? }
+// 하루 = { type: 'strength' | 'cardio' | 'rest', title, items: [{ name, sets, reps, kg?, rest? }], cardio: { name, min } | null, legacy? }
+//   kg 계획 무게, rest 세트 사이 휴식(초). 정하지 않으면 키가 없습니다. 종목을 바꾸면 무게는 다른 종목의 값이라 뺍니다.
 //   legacy는 기존 26주 계획의 날짜 위치로, 그날의 안내문을 그대로 보여 주는 데 씁니다.
 // 버전의 env는 추천할 때의 운동 환경 사본입니다. 프로필을 고치거나 지워도 그대로 남습니다.
 // 오늘만 바꾼 종목은 계획이 아니라 그날 기록의 swap{j}(종목 순서 j의 새 이름)에 둡니다. effective()가 합쳐 보여 줍니다.
@@ -103,11 +104,19 @@ export const exRows = (day, date) => (day ? day.items.map(i => [date, i.name, St
 
 // ---------- 시간과 세트 ----------
 
-/** 예상 시간(분): 준비 8 + Σ세트 × (반복 10회 × 4초 + 휴식 120초) + 종목 전환 2 + 유산소 + 정리 5 */
+export const KG_RANGE = [0.5, 500], REST_RANGE = [10, 600]
+const within = (v, [a, b]) => typeof v === 'number' && v >= a && v <= b
+const validKg = v => within(v, KG_RANGE), validRest = v => within(v, REST_RANGE) && Number.isInteger(v)
+/** 계획 무게와 휴식 안내 [' 40kg', ' 휴식 120초']처럼 정한 것만 */
+export const itemExtra = i => [i?.kg ? `${i.kg}kg` : '', i?.rest ? `휴식 ${i.rest}초` : ''].filter(Boolean)
+/** 다른 종목으로 바꾼 칸. 무게는 종목마다 달라서 뺍니다. */
+const renamed = ({ kg, ...it }, name) => ({ ...it, name, reps: byName(name)?.reps || it.reps })
+
+/** 예상 시간(분): 준비 8 + Σ세트 × (반복 10회 × 4초 + 휴식(정하지 않으면 120초)) + 종목 전환 2 + 유산소 + 정리 5 */
 export function estimate(day) {
   if (day.type === 'rest') return 0
-  const sets = day.items.reduce((n, i) => n + i.sets, 0)
-  return Math.round(8 + sets * (40 + 120) / 60 + Math.max(0, day.items.length - 1) * 2 + (day.cardio?.min || 0) + 5)
+  const sec = day.items.reduce((n, i) => n + i.sets * (40 + (validRest(i.rest) ? i.rest : 120)), 0)
+  return Math.round(8 + sec / 60 + Math.max(0, day.items.length - 1) * 2 + (day.cardio?.min || 0) + 5)
 }
 
 /** 주차별 세트 수 (recommendation.md 4절). 주요 종목만 6주부터 3세트 */
@@ -119,18 +128,20 @@ export function setsFor(week, level, main = true) {
 // ---------- 초안 → 날짜별 계획 ----------
 
 /**
- * 초안 = { name, start, weeks, level, progression, pattern: [월~일 7칸] }
- * 칸 = { type, title, items: [{ name, sets?, reps }], cardio: { name, min, max? } | null, maxSets? }
+ * 초안 = { name, start, weeks, end?, level, progression, pattern: [월~일 7칸] }
+ * end(종료일)를 직접 정하면 weeks 대신 그날까지 만듭니다.
+ * 칸 = { type, title, items: [{ name, sets?, reps, kg?, rest? }], cardio: { name, min, max? } | null, maxSets? }
  * progression이면 세트는 주차표를 따르고, 유산소는 주마다 step분(최대 10%)씩 늘립니다. 아니면 칸의 값을 그대로 씁니다.
  */
 export function expand(draft) {
   const days = []
-  for (let k = 0; k < draft.weeks * 7; k++) {
+  for (let k = 0; k < draftLength(draft); k++) {
     const date = addDays(draft.start, k), week = Math.floor(k / 7)
     const slot = draft.pattern[weekday(date)]
     if (!slot || slot.type === 'rest') { days.push({ type: 'rest', title: '휴식', items: [], cardio: null }); continue }
     const items = slot.items.map(i => ({ name: i.name, reps: i.reps || byName(i.name)?.reps || '8~12회',
-      sets: draft.progression ? Math.min(slot.maxSets || 3, setsFor(week, draft.level, !byName(i.name)?.small)) : Math.max(1, +i.sets || 1) }))
+      sets: draft.progression ? Math.min(slot.maxSets || 3, setsFor(week, draft.level, !byName(i.name)?.small)) : Math.max(1, +i.sets || 1),
+      ...(validKg(i.kg) ? { kg: i.kg } : {}), ...(validRest(i.rest) ? { rest: i.rest } : {}) }))
     let cardio = null
     if (slot.cardio) {
       const c = slot.cardio, grow = draft.progression ? growCardio(c.min, week, c.max) : c.min
@@ -148,11 +159,30 @@ export function growCardio(min, week, max = Infinity) {
   return m
 }
 
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+/** 초안의 날 수. 종료일이 있으면 그날까지, 없으면 주 × 7 */
+export const draftLength = d => (d.end ? daysBetween(d.start, d.end) + 1 : d.weeks * 7)
+/** 화면에 보여 줄 종료일. 시작일이나 기간이 잘못됐으면 빈 문자열 */
+export const draftEnd = d => d.end || (DATE.test(d.start || '') && Number.isInteger(d.weeks) && d.weeks >= 1 && d.weeks <= MAX_WEEKS ? addDays(d.start, d.weeks * 7 - 1) : '')
+
+/** 기간(주)과 종료일을 서로 맞춥니다. 마지막에 고친 쪽을 따르고, 시작일을 옮기면 직접 정한 종료일은 그대로 둡니다. */
+export function syncEnd(d, changed) {
+  if (changed === 'weeks' || !d.end) { const { end, ...rest } = d; return rest }
+  const n = DATE.test(d.start || '') ? draftLength(d) : 0
+  return n >= 1 && n <= MAX_WEEKS * 7 ? { ...d, weeks: Math.ceil(n / 7) } : d
+}
+
 export function checkDraft(draft, today, records = {}) {
   const errors = []
   if (draft.start === today && hasWorkoutRecord(records[today])) errors.push('오늘 운동을 이미 기록해서 새 계획은 내일부터 시작할 수 있어요.')
-  if (!Number.isInteger(+draft.weeks) || draft.weeks < 1 || draft.weeks > MAX_WEEKS) errors.push('기간은 1~52주로 정해 주세요.')
+  if (draft.end) {
+    const n = DATE.test(draft.end) && DATE.test(draft.start || '') ? draftLength(draft) : 0
+    if (!(n >= 1 && n <= MAX_WEEKS * 7)) errors.push('종료일은 시작일부터 52주 안에서 골라 주세요.')
+  } else if (!Number.isInteger(+draft.weeks) || draft.weeks < 1 || draft.weeks > MAX_WEEKS) errors.push('기간은 1~52주로 정해 주세요.')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.start || '') || draft.start < today) errors.push('시작일은 오늘 이후로 정해 주세요.')
+  const items = (draft.pattern || []).flatMap(s => (s && s.type !== 'rest' ? s.items : []))
+  if (items.some(i => i.kg !== undefined && !validKg(i.kg))) errors.push('무게는 0.5~500kg으로 적거나 비워 주세요.')
+  if (items.some(i => i.rest !== undefined && !validRest(i.rest))) errors.push('휴식은 10~600초로 적거나 비워 주세요.')
   if (!draft.pattern?.some(s => s && s.type !== 'rest')) errors.push('운동하는 요일을 하루 이상 정해 주세요.')
   if (!draft.pattern?.some(s => !s || s.type === 'rest')) errors.push('주 1일 이상 쉬는 날을 두세요.')
   return errors
@@ -188,15 +218,13 @@ export function applyEdits(versions, edits, { today, records, at = today }) {
       if (e.op === 'rest') map.set(d, { ...day, type: 'rest', title: '휴식', items: [], cardio: null })
       if (e.op === 'replace') {
         if (!day.items[e.index]) continue
-        const meta = byName(e.name)
-        day.items[e.index] = { ...day.items[e.index], name: e.name, reps: meta?.reps || day.items[e.index].reps }
+        day.items[e.index] = renamed(day.items[e.index], e.name)
       }
       if (e.op === 'replaceAll') {
-        const meta = byName(e.name)
         // 이미 그 종목이 있는 날은 같은 종목이 두 번 들어가지 않게 그대로 둡니다.
         if (day.items.some(it => it.name === e.name)) continue
         let hit = false
-        day.items.forEach((it, j) => { if (it.name === e.from) { day.items[j] = { ...it, name: e.name, reps: meta?.reps || it.reps }; hit = true } })
+        day.items.forEach((it, j) => { if (it.name === e.from) { day.items[j] = renamed(it, e.name); hit = true } })
         if (!hit) continue
       }
       if (e.op === 'swap') { const a = map.get(e.date); map.set(e.date, map.get(e.other)); map.set(e.other, a); touched.add(e.other) }
@@ -256,7 +284,7 @@ export function effective(day, entry) {
   if (!day || !entry || !day.items.some((_, j) => entry['swap' + j] || entry['sets' + j])) return day
   return { ...day, items: day.items.map((it, j) => {
     const to = entry['swap' + j], n = Math.floor(Number(entry['sets' + j]))
-    let out = to && to !== it.name ? { ...it, name: to, reps: byName(to)?.reps || it.reps, orig: it.name } : it
+    let out = to && to !== it.name ? { ...renamed(it, to), orig: it.name } : it
     if (n >= 1 && n < it.sets) out = { ...out, sets: n, fullSets: it.sets }
     return out
   }) }
@@ -266,7 +294,7 @@ const nextV = versions => Math.max(...versions.map(v => v.v)) + 1
 const clone = x => (x ? JSON.parse(JSON.stringify(x)) : x)
 
 const summary = day => !day ? '계획 없음' : day.type === 'rest' ? '휴식'
-  : [day.title, day.items.length ? day.items.map(i => `${i.name} ${i.sets}세트`).join(', ') : '', day.cardio ? `${day.cardio.name} ${day.cardio.min}분` : ''].filter(Boolean).join(' · ')
+  : [day.title, day.items.length ? day.items.map(i => [`${i.name} ${i.sets}세트`, ...itemExtra(i)].join(' ')).join(', ') : '', day.cardio ? `${day.cardio.name} ${day.cardio.min}분` : ''].filter(Boolean).join(' · ')
 
 /** 새 버전을 더하면 바뀌는 날짜와 전후 내용 */
 export function diff(versions, next) {

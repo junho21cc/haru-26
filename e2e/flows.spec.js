@@ -52,6 +52,30 @@ test('가입하고 체중을 적으면 새로고침해도 남고, 다른 기기�
   await other.close()
 })
 
+test('첫 동기화가 끝나기 전에 적은 값도 서버로 간다', async ({ browser }) => {
+  const acc = account()
+  // 서비스 워커를 거친 요청은 붙잡을 수 없어서 이 테스트에서만 끕니다.
+  const first = await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', serviceWorkers: 'block' })
+  const page = await first.newPage()
+  let release, held
+  const gate = new Promise(r => { release = r }), started = new Promise(r => { held = r })
+  // 첫 동기화 요청을 붙잡아 두고 그 사이에 체중을 적습니다.
+  await page.route('**/api/v1/sync/**', async route => { held(); await gate; await route.continue() })
+  await signup(page, acc)
+  await started
+  await weight(page).fill('68.2')
+  await weight(page).blur()
+  release()
+  await expect(page.getByText('동기화됨')).toBeVisible({ timeout: 15_000 })
+
+  const other = await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul' })
+  const page2 = await other.newPage()
+  await login(page2, acc)
+  await expect(weight(page2)).toHaveValue('68.2', { timeout: 15_000 })
+  await first.close()
+  await other.close()
+})
+
 test('한 번 연 뒤에는 오프라인에서도 열리고 기록할 수 있다', async ({ page, context }) => {
   await signup(page, account())
   // 서비스 워커가 앱 파일을 모두 보관할 때까지 기다립니다(haru- 캐시).

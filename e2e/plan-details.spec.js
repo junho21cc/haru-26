@@ -1,0 +1,63 @@
+// 계획 편집: 종목별 무게·휴식과 종료일 → 운동 화면·휴식 타이머 → 부위별 운동량
+import { test, expect } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
+
+const at = d => new Date(`${d}T09:00:00+09:00`)
+
+test('계획에 정한 무게·휴식·종료일이 운동 화면과 통계까지 이어진다', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('dialog', d => d.accept())
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.clock.setFixedTime(at('2027-01-05'))
+  await page.goto('/')
+  await page.getByRole('button', { name: /회원가입/ }).click()
+  await page.locator('#auth-id').fill('e2e_' + randomBytes(4).toString('hex'))
+  const pw = 'Pw-' + randomBytes(9).toString('base64url')
+  await page.locator('#auth-pw').fill(pw)
+  await page.locator('#auth-pw2').fill(pw)
+  await page.locator('#auth-code').fill('dev-invite-code')
+  await page.locator('#consent-health').check()
+  await page.locator('#consent-overseas').check()
+  await page.getByRole('button', { name: '가입하고 시작' }).click()
+
+  await page.locator('nav').getByRole('button', { name: '운동' }).click()
+  await page.getByRole('button', { name: '달력에서 계획 바꾸기' }).click()
+  await page.getByRole('button', { name: '직접 만들기' }).click()
+  await page.getByRole('button', { name: '전신 루틴' }).click()
+  await page.locator('[data-dk=start]').fill('2027-01-06')
+  await page.locator('[data-dk=end]').fill('2027-01-15')
+  await expect(page.locator('[data-dk=weeks]')).toHaveValue('2')
+  const wed = '[data-slot="2"][data-item="0"]'
+  const name = await page.locator(`${wed}[data-dk=name]`).inputValue()
+  // 종목을 바꾸면 화면이 다시 그려지고 새 종목이 남습니다.
+  await page.locator('[data-slot="2"][data-item="1"][data-dk=name]').selectOption('벽 푸시업')
+  await expect(page.locator('[data-slot="2"][data-item="1"][data-dk=name]')).toHaveValue('벽 푸시업')
+  await page.locator(`${wed}[data-dk=kg]`).fill('0')
+  await expect(page.locator('#draft-errors')).toContainText('무게는')
+  await page.locator(`${wed}[data-dk=kg]`).fill('42.5')
+  await page.locator(`${wed}[data-dk=rest]`).fill('150')
+  await expect(page.locator('#draft-errors')).toBeEmpty()
+  await expect(page.locator(`${wed}[data-dk=kg]`)).toHaveValue('42.5')
+  await page.locator('[data-slot="2"][data-item="2"][data-dk=name]').scrollIntoViewIfNeeded()
+  await test.info().attach('editor', { body: await page.screenshot(), contentType: 'image/png' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  await page.getByRole('button', { name: '이전 계획과 비교' }).click()
+  await expect(page.locator('#draft-preview')).toContainText('10일(2027-01-15까지)')
+  await page.getByRole('button', { name: '이 계획으로 확정' }).click()
+
+  await page.clock.setFixedTime(at('2027-01-06'))
+  await page.reload()
+  await page.locator('nav').getByRole('button', { name: '운동' }).click()
+  const card = page.locator('.card', { hasText: '1. ' + name }).first()
+  await expect(card).toContainText('42.5kg · 휴식 150초')
+  await page.locator('[data-k=r00]').fill('10')
+  await page.locator('[data-k=c00]').check()
+  await expect(page.locator('#timer')).toContainText('2:30')
+  await page.locator('nav').getByRole('button', { name: '분석' }).click()
+  await page.getByRole('button', { name: '전체', exact: true }).click()
+  await expect(page.locator('#muscles')).toContainText('부위별 운동량')
+  await page.locator('#muscles').scrollIntoViewIfNeeded()
+  await test.info().attach('muscles', { body: await page.screenshot(), contentType: 'image/png' })
+  expect(errors).toEqual([])
+})
