@@ -62,12 +62,12 @@ journalctl -u haru --since "7 days ago" -p err --no-pager | tail -20
 ## 4. 백업 복원 절차 (연습용)
 
 ```bash
-f=$(ls -t /var/backups/haru/haru-*.dump | head -1)
-sudo -u postgres createdb haru_restore_test
-sudo -u postgres pg_restore -d haru_restore_test "$f"
-sudo -u postgres psql -d haru_restore_test -c "select count(*) from app_users; select kind, count(*) from records group by kind;"
-sudo -u postgres dropdb haru_restore_test
+sudo bash /opt/haru/deploy/ubuntu/restore-test.sh
 ```
+
+최신 백업을 새 임시 DB에 복원하고, 표·건수·접근 규칙(RLS)을 운영 DB와 비교한 뒤 임시 DB를 지웁니다. 운영 DB는 읽기만 하고, 기록 내용은 출력하지 않습니다(표 이름과 건수만). 백업 뒤에 쌓인 기록만큼 건수가 다른 것은 정상입니다. 다른 파일로 하려면 끝에 경로를 적습니다(예: Windows 공유 폴더의 복사본).
+
+결과는 `/var/backups/haru/restore-tests.log`에 남고, `check.sh`가 마지막 성공 날짜를 보여 줍니다(35일이 지나면 안내).
 
 운영 DB(`haru`)에 직접 복원하는 것은 사용자 승인 후에만 합니다(먼저 현재 DB를 백업).
 

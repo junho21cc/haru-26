@@ -18,10 +18,17 @@ echo "백업: $file"
 copy_dir=$(grep -E '^BACKUP_COPY_DIR=' /etc/haru/haru.env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)
 if [ -n "$copy_dir" ]; then
   if [ -d "$copy_dir" ] && [ -w "$copy_dir" ]; then
-    cp "$file" "$copy_dir/" && chmod 600 "$copy_dir/$(basename "$file")" 2>/dev/null || true
-    find "$copy_dir" -maxdepth 1 -name 'haru-*.dump' -mtime +30 -delete 2>/dev/null || true
-    date -Is > "$dir/last-copy"
-    echo "VM 밖 복사: $copy_dir/$(basename "$file")"
+    copy="$copy_dir/$(basename "$file")"
+    # 복사본이 원본과 같을 때만 성공으로 기록하고, 그때만 오래된 복사본을 지웁니다.
+    if cp "$file" "$copy.tmp" && cmp -s "$file" "$copy.tmp" && mv "$copy.tmp" "$copy"; then
+      chmod 600 "$copy" 2>/dev/null || true
+      find "$copy_dir" -maxdepth 1 -name 'haru-*.dump' -mtime +30 -delete 2>/dev/null || true
+      date -Is > "$dir/last-copy"
+      echo "VM 밖 복사: $copy"
+    else
+      rm -f "$copy.tmp" 2>/dev/null || true
+      echo "경고: VM 밖 복사에 실패했어요($copy_dir). 남은 공간과 공유 폴더 연결을 확인하세요. VM 안 백업은 그대로 있어요." >&2
+    fi
   else
     echo "경고: VM 밖 복사 폴더($copy_dir)가 없거나 쓸 수 없어요. VMware 공유 폴더 연결을 확인하세요." >&2
   fi
