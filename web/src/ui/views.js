@@ -10,6 +10,7 @@ import { workout, guide, suggestions } from './workout-view.js'
 import { food, planEstimate } from './food-view.js'
 import { statsView } from './stats-view.js'
 import { syncCard } from './sync-view.js'
+import { reminderCard } from './reminder-view.js'
 import { icon, art, esc, won, range, bar, short, field, check, link } from './html.js'
 import { profile, macros } from './profile-view.js'
 import { plan } from './plan-view.js'
@@ -53,7 +54,7 @@ export function datesBar() {
 
 export const footer = () => S.tab >= 5 ? '' : '<p class="sub foot">기록은 이 기기에 자동 저장돼요. 시트 전송은 수동이에요.</p>'
 
-export const screen = () => [home, work, food, cash, stats, family, () => profile() + syncCard(), plan][S.tab]()
+export const screen = () => [home, work, food, cash, stats, family, () => profile() + reminderCard() + syncCard(), plan][S.tab]()
 
 const n0 = x => Math.round(x).toLocaleString('ko-KR')
 

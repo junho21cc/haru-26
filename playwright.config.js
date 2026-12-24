@@ -6,7 +6,9 @@ import { defineConfig, devices } from '@playwright/test'
 const port = 8099
 export default defineConfig({
   testDir: 'e2e',
-  workers: 1,
+  // 테스트마다 계정이 따로라 나란히 돌려도 서로 영향이 없습니다.
+  fullyParallel: true,
+  workers: 2,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'list' : 'line',
   timeout: 60_000,
