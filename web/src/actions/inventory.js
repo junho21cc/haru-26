@@ -24,7 +24,7 @@ export function addBatch(form) {
   const b = {
     name: String(form.name || '').trim().slice(0, 40) || line?.name || food?.name || '',
     qty: numOf(form.qty), unit: String(form.unit || '').trim() || food?.basisUnit || '개',
-    bought: form.bought || line?.date, location: form.location || 'location:fridge',
+    bought: form.bought || line?.date, location: form.location || 'location:' + (food?.storage || 'fridge'),
   }
   const cost = numOf(form.cost) ?? line?.amount ?? null
   if (cost !== null) b.cost = cost

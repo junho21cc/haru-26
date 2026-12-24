@@ -3,9 +3,10 @@ import { S, dates } from '../state.js'
 import { ctx } from './context.js'
 import * as Items from './items.js'
 import * as FA from './food.js'
+import { addDays, weekday } from '../domain/dates.js'
 import { portionOf, toBasis } from '../domain/food.js'
 import { portionFor } from '../domain/recommend-diet.js'
-import { slots, stateKey, slotState, slotProblems, dietFor, editTarget, withSlotItems, planned, MAX_SLOT_ITEMS } from '../domain/meals.js'
+import { slots, stateKey, slotState, slotProblems, dietFor, editTarget, withSlotItems, planned, dietFromWeek, MAX_SLOT_ITEMS } from '../domain/meals.js'
 
 export const mySlots = (opts) => slots(S.items, opts)
 export const todayDiet = date => dietFor(S.items, date || dates[S.i])
@@ -105,6 +106,18 @@ export function copyDay(from, to) {
   const changes = {}
   for (const d of to) if (d !== from) changes['d' + d] = src ? structuredClone(src) : null
   if (Object.keys(changes).length) Items.update(key, changes)
+}
+
+/** 지난주(월~일)에 먹은 기록으로 채울 내용. 저장하지 않습니다. */
+export function lastWeekDiet() {
+  const monday = addDays(S.today, -weekday(S.today) - 7)
+  return { monday, ...dietFromWeek(S.days, monday, mySlots().map(s => s.id)) }
+}
+
+/** 지난주에 먹은 기록을 내 식단으로. 기록이 있는 요일만 바꿉니다. */
+export function fillFromLastWeek() {
+  const { days } = lastWeekDiet(), key = Object.keys(days).length && target()
+  return !!key && Items.update(key, { ...days, off: null })
 }
 
 // ---------- 추천 적용 (6-8) ----------

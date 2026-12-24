@@ -2,20 +2,22 @@
 //
 // 예산 문서(budget): period 'month'|'week'|'plan'|'custom' · start · end ('YYYY-MM-DD', 끝 포함)
 //   cat 카테고리 키(없으면 전체) · amount
-//   월·주·계획 예산은 id를 "기간.시작일.카테고리"로 정해 두 기기가 같은 예산을 따로 만들지 않습니다.
+//   매일 예산(period 'day')은 end 없이 start부터 날마다 같은 금액입니다. 금액을 바꾸면 그날부터 새 문서라 지난 날은 그대로입니다.
+//   매일·월·주·계획 예산은 id를 "기간.시작일.카테고리"로 정해 두 기기가 같은 예산을 따로 만들지 않습니다.
 // 반복 결제 문서(recurring): name · amount · cat · account · day(매월 n일, 1~31) · start · end(선택) · active
 //   예정은 저장하지 않고 규칙에서 계산합니다. "결제 확인"하면 id가 recur.{반복 id}.{YYYY-MM}인 거래가 생기고,
 //   "건너뛰기"는 같은 id에 status 'skipped'인 거래를 남깁니다. 그래서 두 기기에서 눌러도 한 건입니다.
 import { daysBetween, addDays, weekday } from './dates.js'
 import { parseKey } from './entities.js'
 
-export const PERIODS = { month: '월', week: '주', plan: '계획 기간', custom: '직접 기간' }
+export const PERIODS = { day: '매일', month: '월', week: '주', plan: '계획 기간', custom: '직접 기간' }
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
 const monthEnd = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}` }
 
 /** 날짜가 든 기간 { start, end }. plan은 계획 첫날·마지막 날 */
 export function rangeOf(period, date, plan = {}) {
+  if (period === 'day') return { start: date }
   if (period === 'month') return { start: date.slice(0, 7) + '-01', end: monthEnd(date.slice(0, 7)) }
   if (period === 'week') { const start = addDays(date, -weekday(date)); return { start, end: addDays(start, 6) } }
   if (period === 'plan') return { start: plan.start, end: plan.end }
@@ -32,7 +34,8 @@ export function budgetId(period, start, cat) {
 export function budgetProblems(b) {
   const out = []
   if (!PERIODS[b.period]) out.push('기간을 골라 주세요.')
-  if (!DATE.test(b.start || '') || !DATE.test(b.end || '')) out.push('시작일과 끝나는 날을 확인해 주세요.')
+  if (b.period === 'day') { if (!DATE.test(b.start || '')) out.push('시작일을 확인해 주세요.') }
+  else if (!DATE.test(b.start || '') || !DATE.test(b.end || '')) out.push('시작일과 끝나는 날을 확인해 주세요.')
   else if (b.end < b.start) out.push('끝나는 날이 시작일보다 빨라요.')
   else if (daysBetween(b.start, b.end) > 366) out.push('예산 기간은 1년까지예요.')
   if (!(Number.isInteger(b.amount) && b.amount >= 0 && b.amount <= 10_000_000_000)) out.push('예산은 0원 이상 정수로 입력해 주세요.')
@@ -92,8 +95,15 @@ export function overAllocated(budgets) {
   return out
 }
 
-/** 날짜가 든 예산들. 전체 먼저, 그다음 사용률 순은 화면에서 */
-export const budgetsOn = (budgets, date) => budgets.filter(b => !b.deleted && b.start <= date && b.end >= date)
+/**
+ * 날짜가 든 예산들. 전체 먼저, 그다음 사용률 순은 화면에서.
+ * 매일 예산은 카테고리마다 그날 쓰는(시작일이 가장 늦은) 하나만, 그 하루짜리 예산(start = end = date, from = 원래 시작일)으로 바꿔 돌려줍니다.
+ */
+export function budgetsOn(budgets, date) {
+  const live = budgets.filter(b => !b.deleted && b.start <= date), daily = new Map()
+  for (const b of live) if (b.period === 'day' && !(daily.get(b.cat || '')?.start > b.start)) daily.set(b.cat || '', b)
+  return [...live.filter(b => b.period !== 'day' && b.end >= date), ...[...daily.values()].map(b => ({ ...b, from: b.start, start: date, end: date }))]
+}
 
 // ---------- 반복 결제 ----------
 

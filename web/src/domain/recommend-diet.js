@@ -31,7 +31,7 @@ const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase()
  */
 export function blockOf(food, limits = {}) {
   const allergies = allergiesOf(limits), marked = Array.isArray(food.allergens) ? food.allergens : []
-  const text = norm(food.name) + '|' + norm(food.brand)
+  const text = norm(food.name) + '|' + norm(food.brand) + '|' + norm(food.maker)
   const hit = allergies.find(a => marked.includes(a) || text.includes(norm(a)))
   if (hit) return { kind: 'allergy', text: `알레르기(${hit})` }
   const diet = DIET_EXCLUDES[limits.diet] || []
