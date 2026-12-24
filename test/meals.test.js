@@ -70,3 +70,9 @@ test('계획대로 복사한 끼니는 기본 계획 추정치를 더하지 않�
   // 내 식단을 쓰는 날은 화면이 추정치를 넘기지 않음(빈 계획) → 복사한 음식만
   assert.equal(intake(e, {}).kcal, 150)
 })
+
+test('계획 초안을 고칠 때 잘못 생긴 끼니(요일 번호 id)는 보이지 않는다', () => {
+  const names = x => slots(x).map(s => s.name)
+  assert.deepEqual(names({ 'slot:2': { name: '8~12회' } }), names({}))
+  assert.ok(names({ 'slot:abc123': { name: '야식', on: true, sort: 90 } }).includes('야식'))
+})

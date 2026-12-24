@@ -1,9 +1,10 @@
 // 기간별 통계. 계산 기준은 doc/requirements.md 4절입니다.
 // 입력: dates(날짜 축), dayOf(날짜 → 계획 하루), days(기록), today. 모든 결과에 기록 일수를 함께 돌려줍니다.
 import { num } from './records.js'
-import { dayStatus, setCount, intake, mealState, MAX_SETS } from './log.js'
+import { dayStatus, setCount, setDone, intake, mealState, MAX_SETS } from './log.js'
 import { addDays, weekday } from './dates.js'
 import { bodyComposition } from './nutrition.js'
+import { byName, MUSCLES } from './exercises.js'
 
 /** 기간 → [시작, 끝] (끝은 오늘을 넘지 않음). kind: week | month | all | custom */
 export function period(kind, today, dates, custom = {}) {
@@ -68,6 +69,33 @@ export function exercises({ dates, dayOf, days, today }, range) {
     })
   }
   return Object.values(out).filter(o => o.days).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name))
+}
+
+/**
+ * 부위별 수행량: 해낸 세트(완료나 반복을 적은 세트)를 종목의 주로 쓰는 근육마다 한 세트씩 셉니다. 함께 쓰는 근육은 따로 셉니다.
+ * 결과 { list: [{ key, name, sets, helped, days }] 모든 부위(세트 많은 순), sets 센 세트 수, other 근육 정보가 없는 종목의 세트 수 }
+ */
+export function muscles({ dates, dayOf, days, today }, range) {
+  const m = Object.fromEntries(Object.entries(MUSCLES).map(([key, name]) => [key, { key, name, sets: 0, helped: 0, days: 0 }]))
+  let sets = 0, other = 0
+  for (const d of inRange(dates, range).filter(d => d <= today)) {
+    const day = dayOf(d), e = days[d]
+    if (!day || !e) continue
+    const hit = new Set()
+    day.items.forEach((it, j) => {
+      let n = 0
+      // 예전 기록의 set{j}는 종목 전체 완료라 계획 세트 수까지만 셉니다.
+      for (let k = 0; k < (e['set' + j] ? it.sets : MAX_SETS); k++) if (setDone(e, j, k)) n++
+      if (!n) return
+      const meta = byName(it.name)
+      if (!meta?.primary.length) { other += n; return }
+      sets += n
+      for (const x of meta.primary) { m[x].sets += n; hit.add(x) }
+      for (const x of meta.secondary) m[x].helped += n
+    })
+    for (const x of hit) m[x].days++
+  }
+  return { list: Object.values(m).sort((a, b) => b.sets - a.sets || b.helped - a.helped), sets, other }
 }
 
 /** 평균 섭취(기록을 마친 날만)와 식단 실천율(계획대로 먹은 끼니 ÷ 지난 끼니) */

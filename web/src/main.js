@@ -21,7 +21,7 @@ import { applyText, adjustedTarget } from './domain/coach.js'
 import { targetOn } from './domain/insights.js'
 import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
-import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord, checkUntil, revertLast } from './domain/plan.js'
+import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord, checkUntil, revertLast, draftEnd, syncEnd } from './domain/plan.js'
 import { josa } from './domain/text.js'
 import { evaluate } from './domain/profile.js'
 import { num, lastSets } from './domain/records.js'
@@ -208,7 +208,7 @@ document.addEventListener('input', e => {
   if (S.tab == 1) {
     if ($('#count')) $('#count').textContent = WV.count()
     // 세트를 완료하면 휴식 시간을 셉니다. 남은 시간은 실제 시각으로 계산해서 화면이 꺼져도 맞습니다.
-    if (/^c\d+$/.test(k) && el.checked) { S.timerEnd = Date.now() + WV.REST_SEC * 1000; tick() }
+    if (/^c\d+$/.test(k) && el.checked) { S.timerEnd = Date.now() + (S.day?.items[+k.slice(1, -1)]?.rest || WV.REST_SEC) * 1000; tick() }
     if (/^pain\d+$/.test(k) || /^c\d+$/.test(k) && $('#finish')) renderKeep()
   }
   if (S.tab == 2 && $('#intake')) $('#intake').innerHTML = FV.intakeCard()
@@ -422,6 +422,8 @@ document.addEventListener('change', e => {
       if (el.id === 'sub-until' && S.subst) { S.subst = { ...S.subst, until: el.value }; break }
       if (el.dataset.remindOn) { setReminder(el.dataset.remindOn, { on: el.checked }); break }
       if (el.dataset.remindTime) { setReminder(el.dataset.remindTime, el.value ? { time: el.value } : {}); break }
+      // 계획 초안의 칸도 data-slot(요일)을 쓰므로, 끼니 이름 칸보다 먼저 처리하고 끝냅니다.
+      if (el.dataset.dk !== undefined) { if (el.type === 'checkbox' || el.tagName === 'SELECT') setDraft(el, true); break }
       if (el.dataset.receipt) { attachReceipt(el.dataset.receipt, el.files?.[0]); break }
       if (el.dataset.acc) { LA.setOpening(el.dataset.acc, el.value); renderKeep(); break }
       if (el.dataset.cat) { LA.renameCategory(el.dataset.cat, el.value); renderKeep(); break }
@@ -434,7 +436,6 @@ document.addEventListener('change', e => {
       if (el.id === 'dt-slot') { S.dietSlot = el.value; break }
       if (el.dataset.shPacks) { SA.setPacks(el.dataset.shPacks, el.value); renderKeep(); break }
       if (el.dataset.shCheck) { SA.toggle(el.dataset.shCheck, el.checked); renderKeep(); break }
-      if (el.dataset.dk !== undefined && (el.type === 'checkbox' || el.tagName === 'SELECT')) setDraft(el, true)
       break
     case 'pick-date': if (dates.includes(el.value)) go(S.tab, dates.indexOf(el.value)); break
     case 'extra': setDay('extra', el.value); $('#optionbody').innerHTML = V.optionBody(); break
@@ -678,7 +679,8 @@ const saveSync = () => store.putSync(S.syncState).catch(() => {})
 const consented = () => { const m = S.server.me, v = m?.consentVersion; return !!m && m.consents?.health?.version === v && m.consents?.overseas?.version === v }
 
 function trackSync(kind, key, field, value) {
-  if (!S.syncState?.linked) return
+  // 첫 동기화가 도는 동안 적은 값도 남깁니다(그때 만든 전체 목록에는 없어서 빠뜨리면 서버로 가지 않습니다).
+  if (!S.syncState?.linked && !syncRunning) return
   Sync.track(S.syncState, kind, key, field, value)
   saveSync()
   clearTimeout(syncTimer)
@@ -809,6 +811,8 @@ async function runSync(manual = false) {
     S.server.lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
     if (first) toast('기기 기록을 서버와 맞췄어요.')
     else if (manual) toast('동기화했어요.')
+    // 도는 동안 새로 적은 값이 있으면 이어서 보냅니다.
+    if (S.syncState.outbox.length) syncTimer = setTimeout(runSync, 1000)
   } else if (r.status === 'login') { S.server.me = null; render(); toast('다시 로그인해 주세요. 기록은 기기에 남아 있어요.'); return }
   else if (r.status === 'offline' || r.status === 'error') { syncTimer = setTimeout(runSync, retryMs); retryMs = Math.min(retryMs * 2, 300000) }
   if (r.conflicts) toast(`두 기기에서 다르게 바뀐 값이 ${r.conflicts}개 있어요. 내 정보에서 골라 주세요.`)
@@ -1029,15 +1033,27 @@ function editDraft(fn) {
   render()
 }
 
-const DRAFT_NUM = ['weeks', 'level', 'sets', 'cardioMin']
+const DRAFT_NUM = ['weeks', 'level', 'sets', 'cardioMin', 'kg', 'rest']
 /** 초안 칸 입력. 글자 입력 중에는 화면을 다시 그리지 않고 예상 시간과 오류만 고칩니다. */
 function setDraft(el, rerender) {
-  const d = structuredClone(S.meta.planDraft), k = el.dataset.dk
+  let d = structuredClone(S.meta.planDraft)
+  const k = el.dataset.dk
   let v = el.type === 'checkbox' ? el.checked : el.value
   if (DRAFT_NUM.includes(k)) v = v === '' ? '' : Number(v)
   const slot = el.dataset.slot !== undefined ? d.pattern[+el.dataset.slot] : null
-  if (!slot) d[k] = v
-  else if (el.dataset.item !== undefined) slot.items[+el.dataset.item][k] = v
+  if (!slot) {
+    d[k] = v
+    if (['weeks', 'end', 'start'].includes(k)) {
+      d = syncEnd(d, k)
+      if (k !== 'weeks') $('[data-dk=weeks]').value = d.weeks
+      if (k !== 'end') $('[data-dk=end]').value = draftEnd(d)
+    }
+  } else if (el.dataset.item !== undefined) {
+    const it = slot.items[+el.dataset.item]
+    it[k] = v
+    if (['kg', 'rest'].includes(k) && v === '') delete it[k]
+    if (k === 'name') { delete it.kg; delete it.reps } // 무게와 반복은 종목마다 달라서 새 종목 기본값으로
+  }
   else if (k === 'type') Object.assign(slot, v === 'rest' ? { type: 'rest', title: '휴식', items: [], cardio: null } : { type: v, title: slot.type === 'rest' ? (v === 'cardio' ? '유산소' : '근력') : slot.title })
   else if (k === 'cardioName') slot.cardio = v ? { name: v, min: slot.cardio?.min || 15, max: 180 } : null
   else if (k === 'cardioMin') slot.cardio && (slot.cardio.min = Math.max(5, Math.min(180, +v || 5)))

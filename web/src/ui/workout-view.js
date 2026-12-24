@@ -4,7 +4,7 @@ import { lastSets } from '../domain/records.js'
 import { byName, AREAS, missingGear, muscleText } from '../domain/exercises.js'
 import { substitutes, conditions } from '../domain/recommend.js'
 import { profilesOf, equipName, envFor, usableGear, maxKgFor } from '../domain/equipment.js'
-import { itemHasRecord, MAX_UNTIL_DAYS } from '../domain/plan.js'
+import { itemHasRecord, itemExtra, MAX_UNTIL_DAYS } from '../domain/plan.js'
 import { addDays } from '../domain/dates.js'
 import { setCount, suggestStatus, STATUS, MAX_SETS } from '../domain/log.js'
 import { suggest, sessions } from '../domain/progress.js'
@@ -103,7 +103,7 @@ function exercise([, n, s, reps], j, sug) {
   const pain = S.d['pain' + j] ? `<p class="muted">이 종목은 멈추거나 ${meta ? '<b>' + esc(meta.guide[6]) + '</b>(으)로 바꿔 보세요' : '편한 동작으로 바꿔 보세요'}. 통증이 계속되면 전문가와 상담하세요.</p>` : ''
   const card = sug ? `<div class="card warn suggest"><b>제안</b><p>${esc(sug.text)}</p><div class=grid><button class=primary data-action="progress" data-name="${esc(n)}" data-decision="apply">적용</button><button class=soft data-action="progress" data-name="${esc(n)}" data-decision="keep">유지</button></div></div>` : ''
   const muscles = muscleText(meta)
-  return `<div class=card><b>${j + 1}. ${esc(n)}</b><p>${sets}세트 · ${esc(reps)}</p>${muscles ? `<p class=sub>${esc(muscles)}</p>` : ''}${swapLine(j, it)}${applied(n)}${prev(n)}${card}${swapBtn}${subPanel(j, n)}${future() ? '' : `<button class="soft small" data-action="fill-last" data-j="${j}">지난 세트 값 넣기</button>${rows}${check('pain' + j, '이 종목에서 통증이 있어요')}${pain}`}${meta ? '<details><summary>자세 · 대체 동작</summary>' + guide(meta.guide) + '</details>' : ''}</div>`
+  return `<div class=card><b>${j + 1}. ${esc(n)}</b><p>${[`${sets}세트`, esc(reps), ...itemExtra(it)].join(' · ')}</p>${muscles ? `<p class=sub>${esc(muscles)}</p>` : ''}${swapLine(j, it)}${applied(n)}${prev(n)}${card}${swapBtn}${subPanel(j, n)}${future() ? '' : `<button class="soft small" data-action="fill-last" data-j="${j}">지난 세트 값 넣기</button>${rows}${check('pain' + j, '이 종목에서 통증이 있어요')}${pain}`}${meta ? '<details><summary>자세 · 대체 동작</summary>' + guide(meta.guide) + '</details>' : ''}</div>`
 }
 
 export function count() {

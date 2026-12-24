@@ -1,7 +1,7 @@
 // 운동 계획 화면: 달력에서 바꾸기, 추천받기, 직접 만들기, 버전 기록.
 // 바꾼 내용은 확정하기 전까지 저장하지 않고, 확정하면 새 버전이 됩니다(지난 날짜는 그대로).
 import { S, dates } from '../state.js'
-import { resolve, diff, applyEdits, planVersion, expand, estimate, editable, hasWorkoutRecord, checkDraft, setsFor, LEGACY, MAX_WEEKS } from '../domain/plan.js'
+import { resolve, diff, applyEdits, planVersion, expand, estimate, editable, hasWorkoutRecord, checkDraft, setsFor, LEGACY, MAX_WEEKS, draftEnd, itemExtra, KG_RANGE, REST_RANGE } from '../domain/plan.js'
 import { recommend, MIN_MINUTES, SPLITS } from '../domain/recommend.js'
 import { recoHistory } from './reco-history.js'
 import { EXERCISES, byName, PATTERNS, AREAS } from '../domain/exercises.js'
@@ -18,7 +18,7 @@ const env = () => S.meta.env || {}
 const draft = () => S.meta.planDraft
 
 export function plan() {
-  const head = `<div class=row><button data-go="1">${icon(6)}운동으로</button><span class=row><button class="soft small ${S.planMode === 'calendar' ? 'on' : ''}" data-action="plan-mode" data-mode="calendar">달력</button><button class="soft small ${S.planMode === 'env' ? 'on' : ''}" data-action="plan-mode" data-mode="env">운동 환경</button><button class="soft small ${S.planMode === 'recommend' ? 'on' : ''}" data-action="plan-mode" data-mode="recommend">추천받기</button><button class="soft small" data-action="plan-mode" data-mode="draft">${draft() ? '초안 이어서' : '직접 만들기'}</button></span></div>`
+  const head = `<div class=row><button data-go="1">${icon(6)}운동으로</button><span class="row wrap"><button class="soft small ${S.planMode === 'calendar' ? 'on' : ''}" data-action="plan-mode" data-mode="calendar">달력</button><button class="soft small ${S.planMode === 'env' ? 'on' : ''}" data-action="plan-mode" data-mode="env">운동 환경</button><button class="soft small ${S.planMode === 'recommend' ? 'on' : ''}" data-action="plan-mode" data-mode="recommend">추천받기</button><button class="soft small" data-action="plan-mode" data-mode="draft">${draft() ? '초안 이어서' : '직접 만들기'}</button></span></div>`
   const stop = screen(30, S.meta.health).exercise === 'stop'
     ? '<div class="card warn"><b>운동 추천을 멈췄어요.</b><p>운동 중 가슴 통증, 실신, 이유 없는 호흡곤란이 있었다면 의료진과 먼저 상담해 주세요. 지금 이런 증상이 있으면 운동을 멈추고 119에 연락하세요.</p></div>' : ''
   const body = { calendar, env: envEditor, recommend: recommendForm, draft: draftEditor }[S.planMode] || calendar
@@ -54,7 +54,7 @@ function dayCard(d) {
   const day = resolve(S.versions, d)?.day
   const head = `<h2>${+d.slice(5, 7)}월 ${+d.slice(8)}일 (${WEEKDAYS[weekday(d)]})</h2>`
   if (!day) return head + '<div class=card><p>계획이 없는 날이에요.</p></div>'
-  const info = `<p><b>${esc(day.title)}</b> <span class=tag>${TYPE[day.type]}</span>${day.type !== 'rest' ? ` <small>약 ${estimate(day)}분</small>` : ''}</p>${day.items.map(i => `<p class=sub>${esc(i.name)} · ${i.sets}세트 · ${esc(i.reps)}</p>`).join('')}${day.cardio ? `<p class=sub>${esc(day.cardio.name)} ${day.cardio.min}분</p>` : ''}`
+  const info = `<p><b>${esc(day.title)}</b> <span class=tag>${TYPE[day.type]}</span>${day.type !== 'rest' ? ` <small>약 ${estimate(day)}분</small>` : ''}</p>${day.items.map(i => `<p class=sub>${[esc(i.name), `${i.sets}세트`, esc(i.reps), ...itemExtra(i)].join(' · ')}</p>`).join('')}${day.cardio ? `<p class=sub>${esc(day.cardio.name)} ${day.cardio.min}분</p>` : ''}`
   if (d < S.today) return head + `<div class=card>${info}<p class=sub>지난 날짜는 계획을 바꾸지 않아요. 기록은 운동 화면에서 고칠 수 있어요.</p></div>`
   if (hasWorkoutRecord(S.days[d])) return head + `<div class=card>${info}<p class=sub>운동을 기록한 날이라 계획을 바꾸지 않아요. 기록과 종목 순서가 어긋나지 않게 하기 위해서예요.</p></div>`
   const scope = `<div class=row><label><input type=radio name=scope data-action="scope" value="day" ${S.scope === 'day' ? 'checked' : ''}>이날만</label><label><input type=radio name=scope data-action="scope" value="after" ${S.scope === 'after' ? 'checked' : ''}>이후 같은 요일 전체</label></div>`
@@ -150,7 +150,7 @@ function draftEditor() {
   const errors = checkDraft(d, S.today, S.days)
   const r = S.reco?.status === 'ok' ? S.reco : null
   return `<h1>계획 초안</h1>${r ? `<div class=card><b>추천 이유</b>${r.reasons.map(t => `<p class=sub>· ${esc(t)}</p>`).join('')}${r.warnings.map(t => `<p class=sub>⚠ ${esc(t)}</p>`).join('')}${shortageList(r.shortages)}<p class=sub>마음에 들지 않으면 아래에서 고치거나, 초안 버리기로 거절할 수 있어요.</p></div>` : ''}
-<div class=card><div class=grid>${dIn('name', '이름', 'text')}${dIn('start', '시작일', 'date', `min="${S.today}"`)}${dIn('weeks', `기간(1~${MAX_WEEKS}주)`, 'number', `min="1" max="${MAX_WEEKS}"`)}<label class=field>경험<select data-dk="level"><option value="1" ${d.level < 2 ? 'selected' : ''}>처음·6개월 미만</option><option value="2" ${d.level >= 2 ? 'selected' : ''}>6개월 이상</option></select></label></div>
+<div class=card><div class=grid>${dIn('name', '이름', 'text')}${dIn('start', '시작일', 'date', `min="${S.today}"`)}${dIn('weeks', `기간(1~${MAX_WEEKS}주)`, 'number', `min="1" max="${MAX_WEEKS}"`)}<label class=field>종료일<input data-dk="end" type="date" min="${esc(d.start)}" value="${esc(draftEnd(d))}"></label><label class=field>경험<select data-dk="level"><option value="1" ${d.level < 2 ? 'selected' : ''}>처음·6개월 미만</option><option value="2" ${d.level >= 2 ? 'selected' : ''}>6개월 이상</option></select></label></div>
 <label class=ask><input type=checkbox data-dk="progression" ${d.progression ? 'checked' : ''}>주차에 따라 세트와 유산소 시간 늘리기</label><small>${d.progression ? '세트는 1주 차에 적게 시작해 6주 차부터 주요 종목 3세트, 유산소는 주마다 최대 10%씩 늘려요.' : '아래에 적은 세트와 시간을 매주 그대로 써요.'}</small></div>
 ${d.pattern.map((s, k) => slotCard(d, s, k)).join('')}
 <div id=draft-errors>${errors.map(t => `<p class=warn-text>${esc(t)}</p>`).join('')}</div>
@@ -165,7 +165,7 @@ function slotCard(d, s, k) {
   const head = `<div class=row><b>${WEEKDAYS[k]}요일</b><select class=month data-slot="${k}" data-dk="type">${types}</select></div>`
   if (s.type === 'rest') return `<div class="card slot">${head}</div>`
   const cardioOpts = EXERCISES.filter(e => e.pattern === 'cardio').map(e => `<option ${s.cardio?.name === e.name ? 'selected' : ''}>${esc(e.name)}</option>`).join('')
-  const items = s.items.map((it, j) => `<div class="grid item"><label class=field>${j + 1}. 종목<select data-slot="${k}" data-item="${j}" data-dk="name">${EXERCISES.filter(e => e.pattern !== 'cardio').map(e => `<option ${e.name === it.name ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label><div class=row>${d.progression ? '' : `<label class=field>세트<input type=number min=1 max=10 data-slot="${k}" data-item="${j}" data-dk="sets" value="${esc(it.sets || 1)}"></label>`}<label class=field>반복<input data-slot="${k}" data-item="${j}" data-dk="reps" value="${esc(it.reps || byName(it.name)?.reps || '')}"></label><button class="soft small" aria-label="${esc(it.name)} 빼기" data-action="item-remove" data-slot="${k}" data-item="${j}">빼기</button></div></div>`).join('')
+  const items = s.items.map((it, j) => `<div class="grid item"><label class=field>${j + 1}. 종목<select data-slot="${k}" data-item="${j}" data-dk="name">${EXERCISES.filter(e => e.pattern !== 'cardio').map(e => `<option ${e.name === it.name ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label><div class=row>${d.progression ? '' : `<label class=field>세트<input type=number min=1 max=10 data-slot="${k}" data-item="${j}" data-dk="sets" value="${esc(it.sets || 1)}"></label>`}<label class=field>반복<input data-slot="${k}" data-item="${j}" data-dk="reps" value="${esc(it.reps || byName(it.name)?.reps || '')}"></label><label class=field>무게(kg)<input type=number min=${KG_RANGE[0]} max=${KG_RANGE[1]} step=0.5 placeholder="선택" data-slot="${k}" data-item="${j}" data-dk="kg" value="${esc(it.kg ?? '')}"></label><label class=field>휴식(초)<input type=number min=${REST_RANGE[0]} max=${REST_RANGE[1]} step=10 placeholder="90" data-slot="${k}" data-item="${j}" data-dk="rest" value="${esc(it.rest ?? '')}"></label><button class="soft small" aria-label="${esc(it.name)} 빼기" data-action="item-remove" data-slot="${k}" data-item="${j}">빼기</button></div></div>`).join('')
   const add = `<label class=field>종목 더하기<select data-action="item-add" data-slot="${k}"><option value="">고르기</option>${Object.entries(PATTERNS).filter(([p]) => p !== 'cardio').map(([p, t]) => `<optgroup label="${t}">${EXERCISES.filter(e => e.pattern === p).map(e => `<option>${esc(e.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>`
   const cardio = `<div class=grid><label class=field>유산소<select data-slot="${k}" data-dk="cardioName"><option value="">없음</option>${cardioOpts}</select></label>${s.cardio ? `<label class=field>시작 시간(분)<input type=number min=5 max=180 data-slot="${k}" data-dk="cardioMin" value="${esc(s.cardio.min)}"></label>` : ''}</div>`
   return `<div class="card slot">${head}<label class=field>이름<input data-slot="${k}" data-dk="title" value="${esc(s.title)}"></label>${s.type === 'strength' ? items + add : ''}${cardio}<p class=sub id="est${k}">${slotEstimate(d, k)}</p></div>`
@@ -175,7 +175,7 @@ function slotCard(d, s, k) {
 export function slotEstimate(d, k) {
   const s = d.pattern[k]
   if (!s || s.type === 'rest') return ''
-  const at = week => estimate({ ...s, items: s.items.map(i => ({ sets: d.progression ? Math.min(s.maxSets || 3, setsFor(week, d.level, !byName(i.name)?.small)) : +i.sets || 1 })), cardio: s.cardio })
+  const at = week => estimate({ ...s, items: s.items.map(i => ({ rest: i.rest, sets: d.progression ? Math.min(s.maxSets || 3, setsFor(week, d.level, !byName(i.name)?.small)) : +i.sets || 1 })), cardio: s.cardio })
   return d.progression ? `예상 시간 1주 차 약 ${at(0)}분 · 6주 차부터 약 ${at(9)}분` : `예상 시간 약 ${at(0)}분`
 }
 
@@ -184,7 +184,7 @@ export function draftDiff() {
   if (checkDraft(d, S.today, S.days).length) return '<p class=sub>입력을 먼저 고쳐 주세요.</p>'
   const next = planVersion(S.versions, d, S.today, 'manual'), changes = diff(S.versions, next)
   const days = expand(d), per = t => days.filter(x => x.type === t).length
-  return `<div class=card><p>${d.weeks}주 · 근력 ${per('strength')}일 · 유산소 ${per('cardio')}일 · 휴식 ${per('rest')}일</p><p class=sub>${d.start}부터 지금 계획 대신 적용돼요. 바뀌는 날짜 ${changes.length}일, 그 전 날짜는 그대로예요.</p>${changeList(changes, 6)}</div>`
+  return `<div class=card><p>${d.end ? `${days.length}일(${d.end}까지)` : d.weeks + '주'} · 근력 ${per('strength')}일 · 유산소 ${per('cardio')}일 · 휴식 ${per('rest')}일</p><p class=sub>${d.start}부터 지금 계획 대신 적용돼요. 바뀌는 날짜 ${changes.length}일, 그 전 날짜는 그대로예요.</p>${changeList(changes, 6)}</div>`
 }
 
 /** 틀로 새 초안. 추천 엔진에 넓은 조건을 넣어 만들고, 사용자가 고칩니다. */
