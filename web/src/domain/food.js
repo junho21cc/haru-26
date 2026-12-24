@@ -1,7 +1,7 @@
 // 식품과 영양 계산 (doc/food-database.md). 화면·저장소와 상관없는 순수 함수만 둡니다.
 //
 // 식품 문서(엔티티 종류 food, domain/entities.js) 필드
-//   name 이름 · brand 브랜드(선택) · basis 영양 기준량(숫자) · basisUnit 기준 단위(g · ml · 개 · 인분 · 봉지 · 스쿱)
+//   name 이름 · brand 브랜드 · maker 제조사 · category 분류(FOOD_CATEGORIES 키) · storage 보관 방법(STORAGE 키) · sourceDate 영양 정보 기준일 (모두 선택) · basis 영양 기준량(숫자) · basisUnit 기준 단위(g · ml · 개 · 인분 · 봉지 · 스쿱)
 //   kcal · carb · protein · fat · sodium (기본) · sugar · satFat · transFat · fiber · chol · ca · fe · k (상세)
 //     값이 없으면 키가 없습니다(미입력). 0은 실제 0입니다.
 //   units { 단위: 기준 단위로 몇 } 식품별 단위. 예: 기준이 g인 즉석밥 { 개: 210 }
@@ -30,6 +30,16 @@ export const NUTRIENTS = [
 ]
 export const BASIC = NUTRIENTS.filter(n => n.basic).map(n => n.key)
 export const DETAIL = NUTRIENTS.filter(n => !n.basic).map(n => n.key)
+
+/** 식품 분류와 보관 방법(보관 장소 location:{키}와 같은 키). 키를 저장하고 이름은 바꿀 수 있습니다. */
+export const FOOD_CATEGORIES = { grain: '밥·빵·면', meat: '고기', fish: '생선·해산물', eggbean: '달걀·콩·두부', dairy: '우유·유제품', veg: '채소·버섯', fruit: '과일', nut: '견과', snack: '간식', drink: '음료', ready: '가공·즉석식품', sauce: '양념·기름', supplement: '보충제', etc: '기타' }
+export const STORAGE = { pantry: '실온', fridge: '냉장', freezer: '냉동' }
+
+/** 'YYYYMMDD'·'YYYY-MM-DD…' → 'YYYY-MM-DD'. 날짜가 아니면 빈 문자열 */
+export function dateText(v) {
+  const m = String(v ?? '').trim().match(/^(\d{4})[-.]?(\d{2})[-.]?(\d{2})/), d = m && `${m[1]}-${m[2]}-${m[3]}`
+  return d && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d ? d : ''
+}
 
 /** 기준 단위. 무게·부피가 아닌 단위는 그 단위로만(또는 식품별 단위로) 계산합니다. */
 export const BASIS_UNITS = ['g', 'ml', '개', '인분', '봉지', '스쿱']
@@ -124,6 +134,13 @@ export function foodFromForm(form) {
   fields.name = text(form.name, 40)
   if (!fields.name) problems.push('이름을 입력해 주세요.')
   fields.brand = text(form.brand, 40) || null
+  if ('maker' in form) fields.maker = text(form.maker, 40) || null
+  if ('category' in form) fields.category = Object.hasOwn(FOOD_CATEGORIES, form.category) ? form.category : null
+  if ('storage' in form) fields.storage = Object.hasOwn(STORAGE, form.storage) ? form.storage : null
+  if ('sourceDate' in form) {
+    fields.sourceDate = dateText(form.sourceDate) || null
+    if (form.sourceDate && !fields.sourceDate) problems.push('기준일을 확인해 주세요.')
+  }
   if ('barcode' in form) {
     const code = normalizeBarcode(form.barcode)
     if (code === null) problems.push('바코드 숫자를 확인해 주세요. 포장지 바코드 아래 8·12·13자리 숫자예요.')
@@ -185,7 +202,7 @@ export function normalizeBarcode(raw) {
 /** 숫자만으로 된 검색어(8자리 이상)는 바코드로 봅니다. */
 export const looksLikeBarcode = q => /^[\d\s-]{8,20}$/.test(String(q || '').trim())
 
-/** 이름·브랜드로 찾기. 띄어쓰기·대소문자 무시, 즐겨찾기 먼저. 바코드 검색어면 같은 바코드만 */
+/** 이름·브랜드·제조사·분류로 찾기. 띄어쓰기·대소문자 무시, 즐겨찾기 먼저. 바코드 검색어면 같은 바코드만 */
 export function searchFoods(list, q = '') {
   const norm = s => String(s || '').toLowerCase().replace(/\s+/g, '')
   if (looksLikeBarcode(q)) {
@@ -193,7 +210,7 @@ export function searchFoods(list, q = '') {
     return list.filter(f => f.barcode === code)
   }
   const w = norm(q)
-  return list.filter(f => !w || norm(f.name).includes(w) || norm(f.brand).includes(w))
+  return list.filter(f => !w || norm(f.name).includes(w) || norm(f.brand).includes(w) || norm(f.maker).includes(w) || norm(FOOD_CATEGORIES[f.category]).includes(w))
     .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'ko'))
 }
 
@@ -216,8 +233,8 @@ export function foodsFromLegacy(list = []) {
  * 바로 저장하지 않고 편집 칸에 채워, 사용자가 값을 확인하거나 고친 뒤 저장합니다.
  */
 export function publicDraft(item) {
-  const d = { name: item.name, brand: item.maker || '', basis: item.basis, basisUnit: item.basisUnit, source: 'mfds', sourceCode: item.code }
-  if (item.updated) d.sourceDate = item.updated
+  const d = { name: item.name, maker: item.maker || '', basis: item.basis, basisUnit: item.basisUnit, source: 'mfds', sourceCode: item.code }
+  if (dateText(item.updated)) d.sourceDate = dateText(item.updated)
   for (const n of NUTRIENTS) if (typeof item.values?.[n.key] === 'number') d[n.key] = item.values[n.key]
   return d
 }

@@ -4,7 +4,7 @@ import { intake, MEALS } from '../domain/log.js'
 import { currentTarget } from '../domain/profile.js'
 import { num } from '../domain/records.js'
 import { icon, esc, check, field, link } from './html.js'
-import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor, looksLikeBarcode, normalizeBarcode } from '../domain/food.js'
+import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor, looksLikeBarcode, normalizeBarcode, FOOD_CATEGORIES, STORAGE, dateText } from '../domain/food.js'
 import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
 import { inventory } from './inventory-view.js'
 import { intakeCost } from '../domain/inventory.js'
@@ -73,7 +73,7 @@ function dietCard() {
 <label class=field>양<input id=dt-amount type=number min=0 step=any inputmode=decimal value="${val(chosen?.basis)}"></label><label class=field>단위<select id=dt-unit>${unitsFor(chosen || {}).map(u => `<option>${esc(u)}</option>`).join('')}</select></label></div>
 <button class="soft wide" data-action="diet-add">${DAYS[day]}요일에 넣기</button>` : '<p class=sub>먼저 내 식품을 저장하세요.</p>'
   return `${head}<p class=sub>이미 시작한 식단을 고치면 오늘부터 새 버전이 돼요. 지난 날의 계획과 기록은 그대로예요.</p>${tabs}${rows}${add}
-<div class="row wrap"><button class="soft small" data-action="diet-copy" data-to="all">${DAYS[day]}요일을 매일로 복사</button><button class="soft small" data-action="diet-copy" data-to="weekdays">평일로 복사</button>${diet ? '<button class="soft small" data-action="diet-stop">그만 쓰기</button>' : '<button class="soft small" data-action="diet-start">오늘부터 쓰기</button>'}</div></div>`
+<div class="row wrap"><button class="soft small" data-action="diet-copy" data-to="all">${DAYS[day]}요일을 매일로 복사</button><button class="soft small" data-action="diet-copy" data-to="weekdays">평일로 복사</button><button class="soft small" data-action="diet-last-week">지난주 먹은 기록으로 채우기</button>${diet ? '<button class="soft small" data-action="diet-stop">그만 쓰기</button>' : '<button class="soft small" data-action="diet-start">오늘부터 쓰기</button>'}</div></div>`
 }
 
 /** 섭취 요약. 입력할 때마다 이 부분만 다시 그립니다. */
@@ -115,6 +115,9 @@ const num1 = x => (Math.round(x * 10) / 10).toLocaleString('ko-KR')
 const val = v => (v === '' || v == null ? '' : esc(v))
 const per = f => `${num1(f.basis)}${f.basisUnit === 'ml' ? 'mL' : esc(f.basisUnit)}당 ${typeof f.kcal === 'number' ? num1(f.kcal) + 'kcal' : '열량 모름'}`
 
+/** 분류·보관·출처 한 줄 */
+const about = f => [FOOD_CATEGORIES[f.category], f.maker && esc(f.maker), STORAGE[f.storage] && STORAGE[f.storage] + ' 보관', f.source === 'mfds' && '식약처 공공 DB', dateText(f.sourceDate) && dateText(f.sourceDate) + ' 기준'].filter(Boolean).join(' · ')
+
 /** 내 식품 검색 결과. 검색어를 칠 때마다 이 부분만 다시 그립니다. */
 export function foodResults() {
   const all = myFoods(), hits = searchFoods(all, S.foodQuery || '')
@@ -126,7 +129,7 @@ export function foodResults() {
   }
   if (!hits.length) return '<p class=sub>찾는 식품이 없어요.</p>'
   const shown = hits.slice(0, 10)
-  return shown.map(f => `<div class="line row food-hit"><button class="soft small star" aria-pressed="${!!f.fav}" aria-label="${esc(f.name)} 즐겨찾기" data-action="food-fav" data-key="${esc(f.key)}">${f.fav ? '★' : '☆'}</button><div class=grow><b>${esc(f.name)}</b>${f.brand ? ` <small>${esc(f.brand)}</small>` : ''}<br><small>${per(f)}</small></div>
+  return shown.map(f => `<div class="line row food-hit"><button class="soft small star" aria-pressed="${!!f.fav}" aria-label="${esc(f.name)} 즐겨찾기" data-action="food-fav" data-key="${esc(f.key)}">${f.fav ? '★' : '☆'}</button><div class=grow><b>${esc(f.name)}</b>${f.brand ? ` <small>${esc(f.brand)}</small>` : ''}<br><small>${per(f)}${FOOD_CATEGORIES[f.category] ? ' · ' + FOOD_CATEGORIES[f.category] : ''}</small></div>
 <input type=number min=0 step=any inputmode=decimal aria-label="${esc(f.name)} 먹은 양" value="${esc(f.basis)}" class=amt><select aria-label="${esc(f.name)} 단위" class=unit>${unitsFor(f).map(u => `<option>${esc(u)}</option>`).join('')}</select><button class="soft small" data-action="food-put" data-key="${esc(f.key)}">넣기</button></div>`).join('') +
     (hits.length > shown.length ? `<p class=sub>${hits.length - shown.length}개 더 있어요. 이름을 더 입력해 찾으세요.</p>` : '')
 }
@@ -189,12 +192,14 @@ function foodEditor() {
   while (units.length < 2) units.push(['', ''])
   const inp = (id, title, v, extra = 'type=number min=0 step=any inputmode=decimal') => `<label class=field>${title}<input id="fe-${id}" ${extra} value="${val(v)}"></label>`
   const nut = n => inp(n.key, `${n.label}(${n.unit})`, f[n.key])
+  const pick = (id, title, map, v) => `<label class=field>${title}<select id="fe-${id}"><option value="">정하지 않음</option>${Object.entries(map).map(([k, t]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`
   const fromPublic = key === 'new' && S.foodDraft?.source === 'mfds'
   return `<div class="card editor"><h3>${key === 'new' ? (fromPublic ? '공공 DB 식품 저장' : '새 식품') : '식품 고치기'}</h3>${fromPublic ? `<p class=sub>식약처 식품영양성분DB에서 가져온 값이에요. ${S.publicFoods?.verified ? '' : '<b>공공 DB 칸 대응을 아직 실제 응답으로 확인하지 못했어요. 포장지나 원자료와 값을 맞춰 본 뒤 저장하세요.</b> '}저장하면 내 식품이 되고, 공공 데이터가 바뀌어도 그대로예요.</p>` : ''}<div class=grid>
 ${inp('name', '이름', f.name, 'maxlength=40')}${inp('brand', '브랜드 · 선택', f.brand, 'maxlength=40')}${inp('barcode', '바코드 · 선택', f.barcode, 'inputmode=numeric maxlength=20 autocomplete=off')}
 ${inp('basis', '영양 기준량', f.basis ?? 100)}<label class=field>기준 단위<select id=fe-basisUnit>${BASIS_UNITS.map(u => `<option value="${u}" ${(f.basisUnit || 'g') === u ? 'selected' : ''}>${u === 'ml' ? 'mL' : u}</option>`).join('')}</select></label>
 ${NUTRIENTS.filter(n => n.basic).map(nut).join('')}</div>
 <details><summary>상세 영양</summary><div class=grid>${NUTRIENTS.filter(n => !n.basic).map(nut).join('')}</div></details>
+<details ${f.maker || f.category || f.storage || f.sourceDate ? 'open' : ''}><summary>식품 정보 · 선택</summary><div class=grid>${inp('maker', '제조사', f.maker, 'maxlength=40')}${pick('category', '분류', FOOD_CATEGORIES, f.category)}${pick('storage', '보관 방법', STORAGE, f.storage)}${inp('sourceDate', '영양 정보 기준일', dateText(f.sourceDate), 'type=date')}</div><small>분류로도 찾을 수 있고, 보관 방법은 재고를 넣을 때 보관 장소로 쓰여요. 기준일은 포장지나 자료의 영양 정보를 확인한 날이에요.</small></details>
 <details ${f.units || f.gPerMl ? 'open' : ''}><summary>단위 환산</summary><p class=sub>예: 기준이 g인 즉석밥은 "개 = 210". 정보가 없으면 g과 mL를 같다고 보지 않아요.</p><div class=grid>
 ${units.map(([u, v], n) => `<label class=field>단위 이름<input id="fe-u${n}" maxlength=10 value="${esc(u)}" placeholder="개"></label><label class=field>기준 단위로 몇<input id="fe-v${n}" type=number min=0 step=any inputmode=decimal value="${val(v)}"></label>`).join('')}
 ${inp('gPerMl', '1mL = 몇 g · 선택', f.gPerMl)}</div></details>
@@ -221,7 +226,7 @@ ${list ? `<details><summary>지금 음식을 저장된 식사로</summary><div c
 
 function manage(all) {
   const meals = savedMeals()
-  return `<div class="card editor"><h3>식품 관리</h3>${all.map(f => `<div class="line row"><div class=grow>${f.fav ? '★ ' : ''}<b>${esc(f.name)}</b><br><small>${per(f)}${f.source === 'legacy' ? ' · 예전 내 음식' : ''}</small></div><button class="soft small" data-action="food-edit" data-key="${esc(f.key)}">고치기</button><button class="soft small" data-action="food-remove-item" data-key="${esc(f.key)}">숨기기</button></div>`).join('')}
+  return `<div class="card editor"><h3>식품 관리</h3>${all.map(f => `<div class="line row"><div class=grow>${f.fav ? '★ ' : ''}<b>${esc(f.name)}</b><br><small>${per(f)}${f.source === 'legacy' ? ' · 예전 내 음식' : ''}${about(f) ? `<br>${about(f)}` : ''}</small></div><button class="soft small" data-action="food-edit" data-key="${esc(f.key)}">고치기</button><button class="soft small" data-action="food-remove-item" data-key="${esc(f.key)}">숨기기</button></div>`).join('')}
 ${meals.length ? `<p><b>저장된 식사</b></p>${meals.map(m => `<div class="line row"><span class=grow>${esc(m.name)} · ${m.items?.length || 0}개</span><button class="soft small" data-action="meal-remove" data-key="${esc(m.key)}">지우기</button></div>`).join('')}` : ''}
 <small>숨긴 식품도 지난 기록의 값은 그대로예요.</small><button class="soft wide" data-action="food-manage">닫기</button></div>`
 }

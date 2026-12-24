@@ -7,7 +7,7 @@
 //   d0 = 월요일 … d6 = 일요일(dates.weekday). 버전: from이 가장 늦으면서 그날 이전인 문서가 그날의 식단입니다.
 //   이미 시작한 식단을 고치면 오늘부터 시작하는 새 버전을 만들어, 지난 날의 계획은 그대로 둡니다.
 //   실제로 먹은 기록은 "계획대로"를 누를 때 복사한 값이라 식단을 고쳐도 바뀌지 않습니다.
-import { weekday } from './dates.js'
+import { weekday, addDays } from './dates.js'
 
 export const BASE_SLOTS = [['meal0', '아침'], ['meal1', '점심'], ['meal2', '저녁']]
 export const EXTRA_SLOTS = [['snack', '간식'], ['pre', '운동 전'], ['post', '운동 후']]
@@ -94,6 +94,31 @@ export function editTarget(items, today) {
   const fields = { name: cur?.name || '내 식단', from: today }
   for (let n = 0; n < 7; n++) if (cur?.['d' + n]) fields['d' + n] = structuredClone(cur['d' + n])
   return { key: null, fields }
+}
+
+/**
+ * 한 주(월요일 monday부터 7일)의 먹은 기록 → 요일별 계획 음식.
+ * 끼니가 정해진 음식만 씁니다. 기록이 없는 요일은 넣지 않아 지금 식단을 그대로 둡니다.
+ * 결과 { days: { d0..d6: { 끼니: [음식] } }, items 넣은 수, noSlot 끼니를 정하지 않아 뺀 수, over 한 끼니 최대 개수를 넘어 뺀 수 }
+ */
+export function dietFromWeek(records, monday, slotIds) {
+  const out = { days: {}, items: 0, noSlot: 0, over: 0 }
+  for (let n = 0; n < 7; n++) {
+    const list = records[addDays(monday, n)]?.foods
+    if (!Array.isArray(list)) continue
+    const day = {}
+    for (const e of list) {
+      if (!slotIds.includes(e.slot)) { out.noSlot++; continue }
+      const items = (day[e.slot] ??= [])
+      if (items.length >= MAX_SLOT_ITEMS) { out.over++; continue }
+      // 그날만의 값(기록 id, 재고 차감, 끼니·계획 표시)은 빼고 음식과 양만 옮깁니다.
+      const { id, inv, slot, plan, ...food } = structuredClone(e)
+      items.push(food)
+      out.items++
+    }
+    if (Object.keys(day).length) out.days['d' + n] = day
+  }
+  return out
 }
 
 /** 한 끼니의 계획 음식 바꾸기 → 그 요일 필드의 새 값 */

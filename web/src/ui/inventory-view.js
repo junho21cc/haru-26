@@ -36,7 +36,7 @@ function addForm(places) {
 ${lines.length ? `<label class=field>가계부 거래와 연결 · 선택${sel('id=inv-link', lines, '', '연결 안 함')}</label><small>연결하면 이름·금액(할인·배송비 나눈 뒤)을 비워 둬도 그 품목에서 채우고, 같은 품목은 한 번만 넣을 수 있어요.</small>` : ''}
 <div class=grid><label class=field>내 식품 · 선택${sel('id=inv-food', foods, '', '고르지 않음')}</label><label class=field>이름<input id=inv-name maxlength=40></label>
 <label class=field>산 수량<input id=inv-qty type=number min=0 step=any inputmode=decimal></label><label class=field>단위${sel('id=inv-unit', BASIS_UNITS.map(x => [x, x === 'ml' ? 'mL' : x]), '개')}</label>
-<label class=field>금액(원) · 선택<input id=inv-cost type=number min=0 step=1 inputmode=numeric></label><label class=field>보관 장소${sel('id=inv-loc', places.filter(l => !l.hidden).map(l => [l.key, l.name]), 'location:fridge')}</label>
+<label class=field>금액(원) · 선택<input id=inv-cost type=number min=0 step=1 inputmode=numeric></label><label class=field>보관 장소${sel('id=inv-loc', places.filter(l => !l.hidden).map(l => [l.key, l.name]), '', '식품 보관 방법대로(없으면 냉장)')}</label>
 <label class=field>구매일<input id=inv-bought type=date value="${esc(S.today)}"></label><label class=field>소비기한 · 선택<input id=inv-expires type=date></label></div>
 <small>무게로 쓰는 식품은 g, 음료는 mL, 개수로 먹는 식품은 개로 세면 나중에 섭취와 맞추기 쉬워요. 결제는 가계부에만 들어가고 재고 가치는 지출 합계에 더하지 않아요.</small>
 <button class="primary wide" data-action="inv-add">넣기</button></details>`

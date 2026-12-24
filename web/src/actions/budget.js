@@ -11,9 +11,9 @@ export const recurrings = () => listOf(S.items, 'recurring')
 
 const int = v => { const s = String(v ?? '').replace(/[,\s원]/g, ''); return s === '' ? NaN : Number(s) }
 
-/** 예산 저장. 같은 기간·카테고리의 월·주·계획 예산은 같은 문서를 고칩니다. */
+/** 예산 저장. 같은 기간·카테고리의 매일·월·주·계획 예산은 같은 문서를 고칩니다. */
 export function saveBudget({ period, start, end, cat, amount }) {
-  const b = { period, start, end, amount: int(amount) }
+  const b = { period, start, ...(period === 'day' ? {} : { end }), amount: int(amount) }
   if (cat) b.cat = cat
   const problems = budgetProblems(b)
   if (problems.length) { ctx.toast(problems[0]); return null }

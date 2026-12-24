@@ -385,6 +385,14 @@ document.addEventListener('click', e => {
     'diet-stop': () => { if (confirm('오늘부터 내 식단을 쓰지 않고 기본 계획 식단으로 돌아갈까요? 지난 기록은 그대로예요.')) { MA.stopDiet(); renderKeep() } },
     'diet-day': () => { S.dietDay = +el.dataset.n; renderKeep() },
     'diet-add': () => { const day = S.dietDay ?? weekday(dates[S.i]); MA.addPlanned(day, $('#dt-slot').value, $('#dt-food').value, $('#dt-amount').value, $('#dt-unit').value); renderKeep() },
+    'diet-last-week': () => {
+      const w = MA.lastWeekDiet(), ds = Object.keys(w.days).map(k => '월화수목금토일'[+k[1]]).join('·')
+      const left = [w.noSlot ? `끼니를 정하지 않은 음식 ${w.noSlot}개` : '', w.over ? `한 끼니 최대 개수를 넘은 음식 ${w.over}개` : ''].filter(Boolean).join(', ')
+      if (!ds) return toast(w.noSlot ? '지난주 음식에 끼니가 정해져 있지 않아 옮길 수 없어요.' : '지난주에 끼니별로 기록한 음식이 없어요.')
+      if (!confirm(`지난주 기록의 음식 ${w.items}개로 내 식단의 ${ds}요일을 바꿀까요? 오늘부터 쓰고, 다른 요일은 그대로예요.${left ? ` ${left}는 빼요.` : ''}`)) return
+      if (MA.fillFromLastWeek()) toast('지난주 기록으로 내 식단을 채웠어요.')
+      renderKeep()
+    },
     'diet-remove': () => { MA.removePlanned(S.dietDay ?? weekday(dates[S.i]), el.dataset.slot, +el.dataset.n); renderKeep() },
     'diet-copy': () => { const day = S.dietDay ?? weekday(dates[S.i]), to = el.dataset.to === 'all' ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4]; if (confirm(`${'월화수목금토일'[day]}요일 식단을 ${el.dataset.to === 'all' ? '매일' : '평일'}로 복사할까요? 그 요일들의 지금 계획은 바뀌어요.`)) { MA.copyDay(day, to); renderKeep() } },
     'ledger-migrate': () => { if (!confirm('옛 하루 합계를 거래로 옮길까요? 원래 기록은 지우지 않아요.')) return; const n = LA.migrateLegacy(); toast(`${n}건을 거래로 옮겼어요.`); renderKeep() },
@@ -642,13 +650,13 @@ function refreshTxnForm() { $('#txn-form').innerHTML = MV.txnForm() }
 /** 식품 편집 칸을 읽어 저장합니다. */
 function saveFoodForm() {
   const v = id => $('#fe-' + id)?.value ?? ''
-  const form = { name: v('name'), brand: v('brand'), barcode: v('barcode'), basis: v('basis'), basisUnit: v('basisUnit'), gPerMl: v('gPerMl'), units: {} }
+  const form = { name: v('name'), brand: v('brand'), maker: v('maker'), category: v('category'), storage: v('storage'), sourceDate: v('sourceDate'), barcode: v('barcode'), basis: v('basis'), basisUnit: v('basisUnit'), gPerMl: v('gPerMl'), units: {} }
   for (const n of NUTRIENTS) form[n.key] = v(n.key).trim()
   for (const i of [0, 1]) if (v('u' + i).trim()) form.units[v('u' + i).trim()] = v('v' + i)
   form.allergens = [...document.querySelectorAll('.fe-al:checked')].map(x => x.value)
   form.allergenChecked = !!$('#fe-alc')?.checked
   const d = S.foodEdit === 'new' && S.foodDraft?.source === 'mfds' ? S.foodDraft : null
-  const key = FA.saveFood(S.foodEdit === 'new' ? null : S.foodEdit, form, d && { source: 'mfds', sourceCode: d.sourceCode, ...(d.sourceDate ? { sourceDate: d.sourceDate } : {}) })
+  const key = FA.saveFood(S.foodEdit === 'new' ? null : S.foodEdit, form, d && { source: 'mfds', sourceCode: d.sourceCode })
   if (!key) return
   S.foodEdit = null
   S.foodDraft = null
