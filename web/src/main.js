@@ -1,5 +1,5 @@
 // 앱 시작, 저장, 이벤트 처리.
-import { S, dates, select, mon, setPlans, legacyDates, refreshEx, planOf } from './state.js'
+import { S, dates, select, mon, setPlans, legacyDates, refreshEx, planOf, dayOf } from './state.js'
 import { kstDate, clampIndex, weekday, addDays } from './domain/dates.js'
 import { LEGACY_KEY, SCHEMA_VERSION, fromLegacy, toLegacy, toBackup, parseBackup } from './domain/migrate.js'
 import { openStore } from './storage/store.js'
@@ -15,6 +15,8 @@ import { setProfile, addProfile, useProfile, deleteProfile, duplicateProfile } f
 import { profilesOf, envFor } from './domain/equipment.js'
 import * as RL from './domain/reco-log.js'
 import * as CV from './ui/coach-view.js'
+import { reminderBar } from './ui/reminder-view.js'
+import { REMINDERS, readSettings, dueReminders, kstTime } from './domain/reminders.js'
 import { applyText, adjustedTarget } from './domain/coach.js'
 import { targetOn } from './domain/insights.js'
 import * as AV from './ui/auth-view.js'
@@ -94,6 +96,7 @@ function go(tab, day = S.i) {
 
 /** 선택한 날의 값을 바꿉니다. 빈 기록은 저장소에서 지웁니다. */
 function setDay(k, v) {
+  setTimeout(checkReminders) // 기록하면 그 알림을 거둡니다
   const date = dates[S.i]
   const day = S.days[date] ? S.days[date] : (S.days[date] = S.d)
   day[k] = v
@@ -305,6 +308,10 @@ document.addEventListener('click', e => {
     'coach-dismiss': () => { setMeta('coachDismissed', { ...(S.meta.coachDismissed || {}), [el.dataset.id]: el.dataset.sig }); renderKeep() },
     'coach-reset': () => { setMeta('coachDismissed', null); renderKeep() },
     'coach-apply': () => coachApply(el.dataset.id),
+    'remind-go': () => openReminder(el.dataset.id),
+    'remind-close': () => { closeReminder(el.dataset.id); checkReminders() },
+    'remind-permit': permitReminders,
+    'remind-test': testReminder,
     'plan-revert': () => {
       const next = revertLast(S.versions, { today: S.today, records: S.days })
       const n = next ? diff(S.versions, next).length : 0
@@ -413,6 +420,8 @@ document.addEventListener('change', e => {
   switch (el.dataset.action) {
     case undefined:
       if (el.id === 'sub-until' && S.subst) { S.subst = { ...S.subst, until: el.value }; break }
+      if (el.dataset.remindOn) { setReminder(el.dataset.remindOn, { on: el.checked }); break }
+      if (el.dataset.remindTime) { setReminder(el.dataset.remindTime, el.value ? { time: el.value } : {}); break }
       if (el.dataset.receipt) { attachReceipt(el.dataset.receipt, el.files?.[0]); break }
       if (el.dataset.acc) { LA.setOpening(el.dataset.acc, el.value); renderKeep(); break }
       if (el.dataset.cat) { LA.renameCategory(el.dataset.cat, el.value); renderKeep(); break }
@@ -716,6 +725,7 @@ async function adopt() {
 
 /** 이 기기의 기록을 지우고 다시 시작합니다. */
 async function clearDevice(sync) {
+  try { localStorage.removeItem(REMIND_KEY); localStorage.removeItem(REMIND_DAY_KEY) } catch {}
   await clearReceipts()
   await store.replaceAll({ days: {}, meta: {}, plans: [], items: {}, sys: { ...S.sys, clearedAt: new Date().toISOString() } })
   await store.putSync(sync)
@@ -1090,6 +1100,92 @@ async function restore(el) {
   } catch { toast('복원하지 못했어요. 기존 기록은 그대로예요.') }
 }
 
+// ---------- 기록 알림 (앱을 열어 둔 동안만) ----------
+
+const REMIND_KEY = 'haru-reminders-v1', REMIND_DAY_KEY = 'haru-reminders-day'
+const readLocal = k => { try { return JSON.parse(localStorage.getItem(k) || 'null') } catch { return null } }
+const writeLocal = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } }
+const permission = () => ('Notification' in window ? Notification.permission : 'none')
+
+/** 오늘 닫은 알림과 이미 보낸 기기 알림. 날짜가 바뀌면 비웁니다. */
+function reminderDay(today = kstDate()) {
+  const d = readLocal(REMIND_DAY_KEY)
+  return d?.date === today && Array.isArray(d.closed) && Array.isArray(d.sent) ? d : { date: today, closed: [], sent: [] }
+}
+
+const sending = new Set() // 보내는 중인 기기 알림(겹쳐 보내지 않게)
+function checkReminders() {
+  if (!S.reminders || !S.syncState) return
+  const today = kstDate(), bar = $('#remind'), state = reminderDay(today)
+  const list = locked() ? [] : dueReminders({ settings: S.reminders.settings, time: kstTime(), today, entry: S.days[today], day: dates.includes(today) ? dayOf(today) : null, closed: state.closed })
+  const html = reminderBar(list)
+  if (bar.dataset.ids !== list.map(x => x.id).join()) { bar.innerHTML = html; bar.dataset.ids = list.map(x => x.id).join() }
+  // 화면을 보고 있지 않을 때만 기기 알림을 한 번씩 보냅니다.
+  if (!document.hidden || permission() !== 'granted') return
+  for (const x of list) {
+    if (state.sent.includes(x.id) || sending.has(x.id)) continue
+    sending.add(x.id)
+    // 보낸 것만 적어 둡니다. 서비스 워커가 아직 준비되지 않아 못 보냈으면 다음 확인 때 다시 보냅니다.
+    notify(x.text, x.id).then(ok => {
+      sending.delete(x.id)
+      const d = reminderDay()
+      if (ok) writeLocal(REMIND_DAY_KEY, { ...d, sent: [...new Set([...d.sent, x.id])] })
+    })
+  }
+}
+
+/** 기기 알림. 안드로이드 크롬은 서비스 워커로만 보낼 수 있습니다. 보냈으면 true */
+async function notify(body, id) {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration()
+    if (!reg) return false
+    await reg.showNotification('하루씩', { body, tag: 'haru-' + id, icon: 'icons/icon-192.png', data: { id } })
+    return true
+  } catch { return false }
+}
+
+function setReminder(id, change) {
+  const settings = readSettings({ ...S.reminders.settings, [id]: { ...S.reminders.settings[id], ...change } })
+  S.reminders.settings = settings
+  if (!writeLocal(REMIND_KEY, settings)) toast('알림 설정을 저장하지 못했어요. 이 창을 닫으면 사라져요.')
+  // 시각을 바꾸거나 다시 켜면 오늘 닫았던 알림도 새로 봅니다.
+  const d = reminderDay()
+  writeLocal(REMIND_DAY_KEY, { ...d, closed: d.closed.filter(x => x !== id), sent: d.sent.filter(x => x !== id) })
+  if (change.on && permission() === 'default') return permitReminders()
+  renderKeep()
+  checkReminders()
+}
+
+async function permitReminders() {
+  try { await Notification.requestPermission() } catch {}
+  S.reminders.permission = permission()
+  renderKeep()
+  checkReminders()
+}
+
+async function testReminder() {
+  if (permission() === 'granted' && await notify('시험 알림이에요. 이렇게 알려 드려요.', 'test')) return toast('기기 알림을 보냈어요. 안 보이면 기기의 알림 설정이나 방해 금지 모드를 확인해 주세요.')
+  toast('시험 알림이에요. 앱 화면 안에서는 이 자리에 알려 드려요.')
+}
+
+function closeReminder(id) {
+  const d = reminderDay()
+  writeLocal(REMIND_DAY_KEY, { ...d, closed: [...new Set([...d.closed, id])] })
+}
+
+function openReminder(id) {
+  const r = REMINDERS.find(x => x.id === id)
+  if (!r || locked()) return
+  closeReminder(id)
+  refreshToday()
+  go(r.go, clampIndex(dates, kstDate()))
+  checkReminders()
+}
+
+S.reminders = { settings: readSettings(readLocal(REMIND_KEY)), permission: permission() }
+setInterval(checkReminders, 15000)
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.remind) openReminder(e.data.remind) })
+
 // ---------- 날짜 갱신 ----------
 
 function refreshToday() {
@@ -1101,12 +1197,12 @@ function refreshToday() {
   S.start = clampIndex(dates, t)
   wasToday ? go(S.tab, S.start) : render()
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshToday(); runSync() } })
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { S.reminders.permission = permission(); refreshToday(); runSync() } checkReminders() })
 setInterval(refreshToday, 60000)
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')
 
-start().catch(err => {
+start().then(checkReminders).catch(err => {
   console.error(err)
   $('#app').innerHTML = '<div class=card><b>앱을 열지 못했어요.</b><p>브라우저를 새로 고쳐 주세요. 기록은 지우지 않았어요.</p></div>'
 })

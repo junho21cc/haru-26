@@ -52,6 +52,7 @@ export const S = {
   server: { available: null, offline: false, me: null, location: null, status: '', lastSync: '' },
   auth: { mode: 'login' },
   syncState: null,
+  reminders: null, // 기록 알림 { settings, permission } (이 기기에만 저장, domain/reminders.js)
   // 선택한 날짜에서 계산하는 값
   r: null, d: null, day: null, w: 0, m: 0, meal: null, ex: [],
 }
