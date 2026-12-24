@@ -21,7 +21,7 @@ import { applyText, adjustedTarget } from './domain/coach.js'
 import { targetOn } from './domain/insights.js'
 import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
-import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord, checkUntil, revertLast, draftEnd, syncEnd } from './domain/plan.js'
+import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord, checkUntil, revertLast, draftEnd, syncEnd, movePlan } from './domain/plan.js'
 import { josa } from './domain/text.js'
 import { evaluate } from './domain/profile.js'
 import { num, lastSets } from './domain/records.js'
@@ -235,6 +235,7 @@ document.addEventListener('click', e => {
     'swap-start': () => { S.swapFrom = S.pick; render() },
     'swap-cancel': () => { S.swapFrom = ''; render() },
     'pending-clear': () => { S.pending = []; render() },
+    'plan-move': () => moveStart(el.dataset.date || $('#plan-start')?.value),
     'pending-save': () => { const p = PL.preview(); if (p?.next) savePlan(p.next, '새 버전으로 바꿨어요. 지난 날짜는 그대로예요.') },
     'reco-run': runRecommend,
     'draft-new': () => { decideReco(S.meta.planDraft?.recoId, 'replaced'); S.reco = null; setMeta('planDraft', PL.templateDraft(el.dataset.template, S.today)); render() },
@@ -346,7 +347,7 @@ document.addEventListener('click', e => {
     'receipt-remove': () => { if (confirm('이 영수증 사진을 지울까요? 거래는 그대로예요.')) dropReceipt(el.dataset.key).then(() => toast('영수증 사진을 지웠어요.')) },
     'budget-save': () => { const period = $('#bd-period').value, day = dates[S.i]; const r = period === 'custom' ? { start: $('#bd-start').value, end: $('#bd-end').value } : rangeOf(period, day, { start: dates[0], end: dates.at(-1) }); if (BA.saveBudget({ period, ...r, cat: $('#bd-cat').value, amount: $('#bd-amount').value })) { toast('예산을 저장했어요.'); renderKeep() } },
     'budget-remove': () => { if (confirm('이 예산을 지울까요? 거래는 그대로예요.')) { BA.removeBudget(el.dataset.key); renderKeep() } },
-    'budget-import': () => { if (!confirm('기존 계획(2027년 1~6월)의 월 예산을 내 예산으로 복사할까요? 이미 정한 달·카테고리는 그대로 둬요.')) return; const n = BA.importPlanBudgets(P.budget, MV.planMonths()); toast(`예산 ${n}개를 가져왔어요.`); renderKeep() },
+    'budget-import': () => { if (!confirm('기존 계획 6개월의 월 예산을 지금 계획의 첫 6개월로 맞춰 내 예산으로 복사할까요? 이미 정한 달·카테고리는 그대로 둬요.')) return; const n = BA.importPlanBudgets(P.budget, MV.planMonths()); toast(`예산 ${n}개를 가져왔어요.`); renderKeep() },
     'rc-add': () => { if (BA.saveRecurring({ name: $('#rc-name').value, amount: $('#rc-amount').value, cat: $('#rc-cat').value, account: $('#rc-account').value, day: $('#rc-day').value, start: $('#rc-start').value })) { toast('반복 결제를 더했어요.'); renderKeep() } },
     'rc-stop': () => { if (confirm('이 반복 결제를 멈출까요? 지난 결제는 그대로예요.')) { BA.stopRecurring(el.dataset.key); renderKeep() } },
     'rc-pay': () => settleRecurring(el, 'paid'),
@@ -785,6 +786,7 @@ const localValue = (kind, key, f) => kind === 'day' ? S.days[key]?.[f] : kind ==
 
 /** 서버에서 받은 값을 기기에 저장합니다. 다시 보내지 않습니다. */
 function applyUpdates(updates) {
+  const seen = dates[S.i]
   const days = new Set()
   let meta = false, plans = false
   for (const { kind, key, field, value } of updates) {
@@ -799,7 +801,7 @@ function applyUpdates(updates) {
     store.putDay(d, S.days[d] || {}).catch(() => {})
   }
   if (meta) { store.putMeta(S.meta).catch(() => {}); FA.migrateLegacyFoods() }
-  if (plans) { store.putPlans(S.plans).catch(() => {}); S.i = Math.min(S.i, dates.length - 1); S.start = clampIndex(dates, S.today) }
+  if (plans) { store.putPlans(S.plans).catch(() => {}); S.start = clampIndex(dates, S.today); S.i = dates.includes(seen) ? dates.indexOf(seen) : S.start }
 }
 
 async function runSync(manual = false) {
@@ -922,14 +924,31 @@ function addEdit(edit) {
   render()
 }
 
-function savePlan(next, message) {
-  const plans = [...S.versions, next]
+/** 계획 시작일 옮기기. 바뀌는 내용을 확인한 뒤 저장합니다. */
+function moveStart(start) {
+  const r = movePlan(S.versions, start, { today: S.today, records: S.days })
+  if (r.error) return toast(r.error)
+  const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}(${'월화수목금토일'[weekday(d)]})`, days = r.week.filter(x => x.title)
+  const text = [r.mode === 'all' ? `계획 전체를 ${start}부터 시작하도록 옮길까요?` : `지난 날은 그대로 두고, 남은 계획을 ${start}부터 이어 갈까요?${start > S.today ? ' 그 전까지는 쉬는 날이 돼요.' : ''}`,
+    `끝나는 날: ${r.end}`, days.length ? `첫 주 운동: ${days.map(x => md(x.date)).join(', ')}` : '첫 주에는 운동이 없어요.', '날짜와 함께 운동하는 요일도 옮겨져요.',
+    ...(Object.entries(S.items).some(([k, b]) => k.startsWith('budget:') && !b.deleted && b.period === 'plan') ? ['"계획 기간" 예산은 예전 기간 그대로예요. 필요하면 다시 정해 주세요.'] : [])]
+  if (!confirm(text.join('\n'))) return
+  S.calMonth = ''; S.pick = ''; S.swapFrom = ''; S.subst = null
+  putPlans(r.plans, `${start}부터 시작하도록 맞췄어요.`, r.mode === 'all')
+}
+
+const savePlan = (next, message) => putPlans([...S.versions, next], message)
+
+/** 계획 버전 목록을 저장합니다. toStart면 보는 날을 시작일(또는 오늘)로 옮깁니다. */
+function putPlans(plans, message, toStart = false) {
+  const seen = dates[S.i]
   S.pending = []
   setPlans(plans)
   store.putPlans(plans).catch(() => {})
   trackSync('plans', 'plans', 'list', S.plans)
-  S.i = Math.min(S.i, dates.length - 1)
   S.start = clampIndex(dates, S.today)
+  // 시작일이 바뀌면 같은 위치가 다른 날이 되므로 날짜로 찾습니다.
+  S.i = toStart || !dates.includes(seen) ? S.start : dates.indexOf(seen)
   render()
   toast(message)
 }

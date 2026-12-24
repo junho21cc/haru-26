@@ -1,7 +1,7 @@
 // 화면 HTML. 상태를 읽어 문자열만 만들고 DOM과 저장소는 건드리지 않습니다.
 // 버튼 동작은 속성으로 표시하고 main.js가 처리합니다.
 //   data-go="탭"  data-day="날짜 위치"  data-action="이름"
-import { S, P, dates, entry, mon, titles, dayAt, rowAt, isWorkoutDay, legacyDates } from '../state.js'
+import { S, P, dates, months, budgetRow, noteKey, entry, mon, titles, dayAt, rowAt, isWorkoutDay, legacyDates } from '../state.js'
 import { GUIDES } from '../domain/exercises.js'
 import { num, needsBackup, backupAge } from '../domain/records.js'
 import { dayStatus, STATUS, intake, mealState, MEALS } from '../domain/log.js'
@@ -13,7 +13,7 @@ import { syncCard } from './sync-view.js'
 import { reminderCard } from './reminder-view.js'
 import { icon, art, esc, won, range, bar, short, field, check, link } from './html.js'
 import { profile, macros } from './profile-view.js'
-import { plan } from './plan-view.js'
+import { plan, startCard } from './plan-view.js'
 import { currentTarget } from '../domain/profile.js'
 import { money, totals, monthTotals } from './money-view.js'
 import { byParent, balances, catLabel } from '../domain/ledger.js'
@@ -67,17 +67,17 @@ function home() {
   const t = intake(S.d, planEstimate()), goal = currentTarget(S.meta, today)
   const workCard = rest ? '' : `<div class=card><div class=row><b>${dates[i] === today ? '오늘' : short(i)}의 운동</b><span class=tag>${STATUS[st]}</span></div><p>${esc(r[3])} · 약 ${estimate(day)}분${day.items.length ? ' · ' + day.items.length + '종목' : ''}${day.cardio ? ' · 유산소 ' + day.cardio.min + '분' : ''}</p>${sug.length ? `<button class="soft wide" data-go="1">증량 제안 ${sug.length}건 ${icon(7)}</button>` : ''}</div>`
   const foodCard = `<div class=card><div class=row><b>식단</b><span>${future ? '' : `<strong>${n0(t.kcal)}</strong>`}${goal ? ` / ${n0(goal.kcal)}` : ''} kcal</span></div><div class="row wrap">${MEALS.map(([, , label], k) => { const s = mealState(S.d, k); return `<span class=tag>${label} ${s === 'plan' ? '✓' : s === 'changed' ? '바꿈' : s === 'skip' ? '안 먹음' : '—'}</span>` }).join('')}<button class="soft small" data-go="2">기록 ${icon(7)}</button></div>${S.d.foodDone ? '<small>이날 식단 기록을 마쳤어요.</small>' : ''}</div>`
-  return `<div class=hero>${art}<small>${today < dates[0] ? '계획 미리보기 · ' : ''}DAY ${i + 1} / ${dates.length}</small><h1>${rest ? '회복하는 날' : esc(r[3])}</h1><div>${rest ? '편안하게 쉬어 가요' : esc(r[15])}</div><button class=primary data-go="1">${rest ? '회복 기록' : future ? '계획 보기' : st === 'done' || st === 'partial' ? '기록 이어서' : '운동 시작'} ${icon(5)}</button></div>${onboard()}${remind()}${workCard}<div class=card><div class=row><b>이번 주 출석</b><b id=attend>${n} / ${weekTarget()}회</b></div>${bar(n, Math.max(1, weekTarget()))}<small>운동 화면에서 완료나 일부 완료로 마치면 출석이에요.</small></div>
-${foodCard}${target()}${future ? '' : record()}<button class="soft wide" data-go="3">${P.budget[m][0]} 예산 · ${P.budget[m][5]}원 ${icon(7)}</button>`
+  return `<div class=hero>${art}<small>${today < dates[0] ? '계획 미리보기 · ' : ''}DAY ${i + 1} / ${dates.length}</small><h1>${rest ? '회복하는 날' : esc(r[3])}</h1><div>${rest ? '편안하게 쉬어 가요' : esc(r[15])}</div><button class=primary data-go="1">${rest ? '회복 기록' : future ? '계획 보기' : st === 'done' || st === 'partial' ? '기록 이어서' : '운동 시작'} ${icon(5)}</button></div>${today < dates[0] ? startCard() : ''}${onboard()}${remind()}${workCard}<div class=card><div class=row><b>이번 주 출석</b><b id=attend>${n} / ${weekTarget()}회</b></div>${bar(n, Math.max(1, weekTarget()))}<small>운동 화면에서 완료나 일부 완료로 마치면 출석이에요.</small></div>
+${foodCard}${target()}${future ? '' : record()}<button class="soft wide" data-go="3">${budgetRow(m)[0]} 예산${budgetRow(m)[5] ? ` · ${budgetRow(m)[5]}원` : ''} ${icon(7)}</button>`
 }
 
 /** 처음 쓰는 사람에게 순서를 안내합니다. 다 마치거나 숨기면 보이지 않습니다. */
 function onboard() {
   if (S.meta.onboardHidden) return ''
   const p = S.meta.profile || {}
-  const steps = [['내 정보 입력', !!(p.birth && p.sex && p.cm && p.kg), 6], ['목표 확정', !!S.meta.targets?.length, 6], ['운동 계획 고르기', S.plans.length > 0, 7]]
+  const steps = [['내 정보 입력', !!(p.birth && p.sex && p.cm && p.kg), 6], ['목표 확정', !!S.meta.targets?.length, 6], ['운동 계획·시작일 정하기', S.plans.length > 0, 7]]
   if (steps.every(x => x[1])) return ''
-  return `<div class=card><div class=row><b>시작하기</b><button class="soft small" data-action="onboard-hide">숨기기</button></div>${steps.map(([t, ok, tab], k) => `<button class="line row wide" data-go="${tab}"><span>${ok ? '✓' : k + 1 + '.'} ${t}</span>${icon(7)}</button>`).join('')}<small>계획을 고르지 않으면 2027년 26주 계획으로 시작해요. 추천 없이 직접 만들어도 돼요.</small></div>`
+  return `<div class=card><div class=row><b>시작하기</b><button class="soft small" data-action="onboard-hide">숨기기</button></div>${steps.map(([t, ok, tab], k) => `<button class="line row wide" data-go="${tab}"><span>${ok ? '✓' : k + 1 + '.'} ${t}</span>${icon(7)}</button>`).join('')}<small>계획을 고르지 않으면 26주 기본 계획을 써요. 시작일은 운동 계획 달력에서 바꿀 수 있어요. 추천 없이 직접 만들어도 돼요.</small></div>`
 }
 
 function target() {
@@ -135,15 +135,15 @@ function stats() {
 export function report() {
   const a = monthDays(), m = S.m, n = a.filter(done).length, plan = a.filter(isWorkoutDay).length
   const t = monthTotals(), all = cats(), top = byParent(t.byCat, all), bal = balances(txns(), accs())
-  return [(a.length ? dates[a[0]].slice(0, 4) : '') + '년 ' + P.budget[m][0] + ' 가족 요약', '계획 기간 동안 운동과 식사 습관을 만들고 매월 기록을 점검합니다.', '', '운동 출석  ' + n + ' / ' + plan + '회 계획', '기록한 운동 시간  ' + sum(a, j => entry(j).min) + '분',
+  return [(a.length ? dates[a[0]].slice(0, 4) : '') + '년 ' + budgetRow(m)[0] + ' 가족 요약', '계획 기간 동안 운동과 식사 습관을 만들고 매월 기록을 점검합니다.', '', '운동 출석  ' + n + ' / ' + plan + '회 계획', '기록한 운동 시간  ' + sum(a, j => entry(j).min) + '분',
     ...(S.health ? ['kg', 'waist'].map((k, h) => { const v = a.filter(j => num(entry(j)[k]) > 0); return ['체중', '허리둘레'][h] + '  ' + (v.length ? [entry(v[0])[k], entry(v.at(-1))[k]].join(' → ') + ['kg', 'cm'][h] : '미기록') }) : []),
-    '', '월 예산  ' + P.budget[m][5] + '원', '기록한 지출  ' + won(t.expense), ...Object.entries(top).filter(([k, v]) => v && all.find(c => c.key === k)?.flow !== 'income').map(([k, v]) => catLabel(all, k) + '  ' + won(v)), '',
+    '', '월 예산  ' + (budgetRow(m)[5] ? budgetRow(m)[5] + '원' : '미정'), '기록한 지출  ' + won(t.expense), ...Object.entries(top).filter(([k, v]) => v && all.find(c => c.key === k)?.flow !== 'income').map(([k, v]) => catLabel(all, k) + '  ' + won(v)), '',
     '이번 달 받은 지원금  ' + (t.byCat['category:in.support'] ? won(t.byCat['category:in.support']) : '미기록'), '지원금 계좌 잔액  ' + won(bal['account:support'] || 0), '',
-    '다음 계획  ' + (S.meta['plan' + m] || '출석과 실제 지출을 함께 확인하고 다음 예산을 상의합니다.'), '', '직접 기록한 항목만 합산했습니다. 미기록 금액은 포함되지 않습니다.'].join('\n')
+    '다음 계획  ' + (S.meta[noteKey(m)] || '출석과 실제 지출을 함께 확인하고 다음 예산을 상의합니다.'), '', '직접 기록한 항목만 합산했습니다. 미기록 금액은 포함되지 않습니다.'].join('\n')
 }
 
 function family() {
-  return `<div class=noprint><button data-go="0">${icon(6)}홈으로</button><div class=row><h1>가족 요약</h1><select class=month data-action="family-month">${P.budget.map((a, j) => '<option value="' + j + '" ' + (j == S.m ? 'selected' : '') + '>' + a[0] + '</option>').join('')}</select></div><p class=sub>아래 요약만 공유돼요. 전체 일지와 통증 메모는 제외돼요.</p><label><input type=checkbox data-action="health" ${S.health ? 'checked' : ''}>체중·허리둘레 변화 포함</label>${field('plan' + S.m, '다음 계획', 'text', 'meta')}</div><div class="card note" id=report>${esc(report())}</div><div class="grid noprint"><button class=primary data-action="share">요약 공유</button><button class=soft data-action="print">인쇄 / PDF</button></div><button class="soft wide noprint" data-action="copy-report">요약 복사</button>`
+  return `<div class=noprint><button data-go="0">${icon(6)}홈으로</button><div class=row><h1>가족 요약</h1><select class=month data-action="family-month">${months.map((ym, j) => '<option value="' + j + '" ' + (j == S.m ? 'selected' : '') + '>' + ym.slice(0, 4) + '년 ' + +ym.slice(5) + '월</option>').join('')}</select></div><p class=sub>아래 요약만 공유돼요. 전체 일지와 통증 메모는 제외돼요.</p><label><input type=checkbox data-action="health" ${S.health ? 'checked' : ''}>체중·허리둘레 변화 포함</label>${field(noteKey(), '다음 계획', 'text', 'meta')}</div><div class="card note" id=report>${esc(report())}</div><div class="grid noprint"><button class=primary data-action="share">요약 공유</button><button class=soft data-action="print">인쇄 / PDF</button></div><button class="soft wide noprint" data-action="copy-report">요약 복사</button>`
 }
 
 function sync() {

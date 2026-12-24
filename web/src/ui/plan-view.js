@@ -1,7 +1,7 @@
 // 운동 계획 화면: 달력에서 바꾸기, 추천받기, 직접 만들기, 버전 기록.
 // 바꾼 내용은 확정하기 전까지 저장하지 않고, 확정하면 새 버전이 됩니다(지난 날짜는 그대로).
 import { S, dates } from '../state.js'
-import { resolve, diff, applyEdits, planVersion, expand, estimate, editable, hasWorkoutRecord, checkDraft, setsFor, LEGACY, MAX_WEEKS, draftEnd, itemExtra, KG_RANGE, REST_RANGE } from '../domain/plan.js'
+import { planStart, MOVE_RANGE, resolve, diff, applyEdits, planVersion, expand, estimate, editable, hasWorkoutRecord, checkDraft, setsFor, LEGACY, MAX_WEEKS, draftEnd, itemExtra, KG_RANGE, REST_RANGE } from '../domain/plan.js'
 import { recommend, MIN_MINUTES, SPLITS } from '../domain/recommend.js'
 import { recoHistory } from './reco-history.js'
 import { EXERCISES, byName, PATTERNS, AREAS } from '../domain/exercises.js'
@@ -13,7 +13,7 @@ import { addDays, weekday, WEEKDAYS } from '../domain/dates.js'
 import { esc, icon } from './html.js'
 
 const TYPE = { strength: '근력', cardio: '유산소', rest: '휴식' }
-const SOURCE = { [LEGACY]: '기존 계획', edit: '달력에서 바꿈', recommend: '추천', manual: '직접 작성', substitute: '대체 운동으로 바꿈', coach: '맞춤 제안으로 바꿈', revert: '되돌림' }
+const SOURCE = { [LEGACY]: '기존 계획', move: '시작일 바꿈', edit: '달력에서 바꿈', recommend: '추천', manual: '직접 작성', substitute: '대체 운동으로 바꿈', coach: '맞춤 제안으로 바꿈', revert: '되돌림' }
 const env = () => S.meta.env || {}
 const draft = () => S.meta.planDraft
 
@@ -23,6 +23,16 @@ export function plan() {
     ? '<div class="card warn"><b>운동 추천을 멈췄어요.</b><p>운동 중 가슴 통증, 실신, 이유 없는 호흡곤란이 있었다면 의료진과 먼저 상담해 주세요. 지금 이런 증상이 있으면 운동을 멈추고 119에 연락하세요.</p></div>' : ''
   const body = { calendar, env: envEditor, recommend: recommendForm, draft: draftEditor }[S.planMode] || calendar
   return head + stop + body()
+}
+
+// ---------- 시작일 ----------
+
+/** 계획 시작일 옮기기. 시작 전에는 홈에도 보여 줍니다. */
+export function startCard() {
+  const now = planStart(S.versions, S.today), ahead = now > S.today
+  const text = !now ? '남은 계획이 없어요. 새 계획을 만들어 주세요.' : ahead ? `지금은 ${now.slice(0, 4)}년 ${+now.slice(5, 7)}월 ${+now.slice(8)}일(${WEEKDAYS[weekday(now)]})에 시작해요.` : '계획을 진행하고 있어요. 다른 날로 미루면 그때까지는 쉬는 날이 되고, 남은 계획을 그날부터 이어 가요.'
+  return `<div class=card><b>계획 시작일</b><p class=sub>${text}</p>${now ? `<label class=field>새 시작일<input id=plan-start type=date min="${addDays(S.today, -MOVE_RANGE)}" max="${addDays(S.today, MOVE_RANGE)}" value="${ahead ? now : S.today}"></label>
+<div class="row wrap"><button class="soft small" data-action="plan-move">이 날로 맞추기</button>${ahead ? `<button class="soft small" data-action="plan-move" data-date="${S.today}">오늘부터 시작</button>` : ''}</div>` : ''}</div>`
 }
 
 // ---------- 달력 ----------
@@ -47,7 +57,7 @@ function calendar() {
 <div class=calgrid>${WEEKDAYS.map(w => `<small>${w}</small>`).join('')}${cells.join('')}</div>
 <p class=sub><span class="dot strength"></span>근력 <span class="dot cardio"></span>유산소 <span class="dot rest"></span>휴식 · 흐린 날은 지난 날이거나 운동을 기록한 날이라 바꿀 수 없어요.</p>
 ${S.swapFrom ? `<div class="card warn"><b>${S.swapFrom}와 바꿀 날짜를 달력에서 고르세요.</b><button class="soft wide" data-action="swap-cancel">바꾸기 취소</button></div>` : ''}
-${S.pick ? dayCard(S.pick) : ''}${pendingCard()}${history()}`
+${S.pick ? dayCard(S.pick) : ''}${pendingCard()}${startCard()}${history()}`
 }
 
 function dayCard(d) {
