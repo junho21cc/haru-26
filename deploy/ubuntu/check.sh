@@ -16,6 +16,11 @@ done
 
 if curl -fsS --max-time 5 http://127.0.0.1:3000/api/v1/health | grep -q '"ok":true'; then ok "앱 헬스 체크"; else bad "앱 헬스 체크 실패 (journalctl -u haru -n 50)"; fi
 
+phone=$(grep -E '^APP_ORIGIN_EXTRA=.+' /etc/haru/haru.env 2>/dev/null | cut -d= -f2-)
+if [ -n "$phone" ]; then
+  if tailscale serve status 2>/dev/null | grep -qF "$phone"; then ok "휴대폰 접속 $phone"; else bad "휴대폰 접속이 끊김 (sudo bash /opt/haru/deploy/ubuntu/phone.sh)"; fi
+fi
+
 use=$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')
 if [ "${use:-100}" -lt 80 ]; then ok "디스크 ${use}% 사용"; else bad "디스크 ${use}% 사용 (80% 이상: du -sh /var/backups/haru /var/log)"; fi
 

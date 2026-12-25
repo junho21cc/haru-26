@@ -45,7 +45,7 @@ test('마이그레이션: 처음에는 적용하고, 다시 실행하면 건너�
 })
 
 test('운영 서버: 화면·보안 헤더·가입·로그인·동기화가 로컬 PostgreSQL로 동작', async t => {
-  server = spawn(process.execPath, ['server/node.js'], { env: { ...process.env, DATABASE_URL, APP_ORIGIN: ORIGIN, SIGNUP_CODE: 'vm-invite-code-1', PORT: String(webPort), PG_POOL_MAX: '1' } })
+  server = spawn(process.execPath, ['server/node.js'], { env: { ...process.env, DATABASE_URL, APP_ORIGIN: ORIGIN, APP_ORIGIN_EXTRA: 'https://haru.example.ts.net:8443/', SIGNUP_CODE: 'vm-invite-code-1', PORT: String(webPort), PG_POOL_MAX: '1' } })
   let logs = ''
   server.stderr.on('data', d => (logs += d))
   t.after(() => { if (logs) console.log('서버 로그:', logs) })
@@ -72,6 +72,10 @@ test('운영 서버: 화면·보안 헤더·가입·로그인·동기화가 로�
   assert.equal((await pushed.json()).results[0].status, 'applied')
   const login = await post('/auth/login', { username: 'vm_user', password: 'vm local pass 1' })
   assert.equal(login.status, 200)
+  const phone = o => post('/auth/login', { username: 'vm_user', password: 'vm local pass 1' }, { Origin: o }).then(r => r.status)
+  assert.equal(await phone('https://haru.example.ts.net:8443'), 200, '추가 주소(휴대폰)에서도 로그인')
+  assert.equal(await phone('https://haru.example.ts.net'), 403, '포트까지 같아야 함')
+  assert.equal(await phone('https://other.example.ts.net:8443'), 403)
   const [row] = (await pg.query("select count(*)::int n from records r join app_users u on u.id = r.user_id where u.username = 'vm_user'")).rows
   assert.equal(row.n, 1, '기록이 DB에 저장됨')
 })

@@ -13,7 +13,7 @@
 | 재부팅 후 자동 복구 | 미확인 | |
 | 로그 보관·용량 | 미확인 | journald 기본값 |
 | 디스크 23G | 28% 사용(2026-12-24) | `check.sh`로 확인 |
-| 네트워크 범위 | 이 PC(VMware NAT)에서만 | 포트포워딩·외부 공개 없음 |
+| 네트워크 범위 | 이 PC(VMware NAT). 휴대폰은 Tailscale로 준비 중 | 포트포워딩·외부 공개 없음 |
 
 ## 2. 점검 목록
 
@@ -55,6 +55,7 @@ journalctl -u haru --since "7 days ago" -p err --no-pager | tail -20
 | haru.test 응답 없음 | VM 켜졌나, `systemctl status haru caddy` | `sudo systemctl restart haru caddy` |
 | 502 | Node 서버가 죽음 | `journalctl -u haru -n 50`, 재시작 |
 | 인증서 경고 | Windows 신뢰 저장소 | `deploy/windows/connect-vm.ps1` 다시 실행 |
+| 휴대폰에서만 안 열림 | 휴대폰의 Tailscale이 켜졌나, VM에서 `tailscale status`, `tailscale serve status` | `sudo bash /opt/haru/deploy/ubuntu/phone.sh` 다시 실행. 만료된 로그인은 `sudo tailscale up --force-reauth --hostname=haru --accept-dns=false` |
 | DB 연결 실패 | `systemctl status postgresql`, 디스크 가득 | 디스크 정리, PostgreSQL 재시작 |
 | 디스크 가득 | `du -sh /var/backups/haru /var/log` | 오래된 백업 삭제(복사 확인 후), `journalctl --vacuum-size=200M` |
 | 데이터 손상·실수 삭제 | 마지막 정상 백업 날짜 | 4절 절차로 복원. 앱 기기 기록은 동기화 전까지 남아 있음 |

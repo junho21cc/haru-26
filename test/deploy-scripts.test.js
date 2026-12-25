@@ -23,6 +23,14 @@ test('점검 스크립트: 읽기만 하고(지우기·재시작 없음), 백업
   assert.ok(!/exit 1/.test(backup.split('copy_dir=')[1]), '복사 실패로 백업 스크립트가 실패하지 않음')
 })
 
+test('휴대폰 접속: 내 기기에만 열고(인터넷 공개 없음), 설정은 추가 주소 한 줄만 바꾼다', () => {
+  const s = readFileSync(new URL('phone.sh', dir), 'utf8').split('\n').filter(l => !/^\s*#/.test(l)).join('\n')
+  assert.ok(!/funnel/.test(s))
+  assert.match(s, /tailscale serve --bg --https="\$PHONE_PORT" http:\/\/127\.0\.0\.1:3000/)
+  assert.match(s, /chown root:haru "\$tmp"; chmod 640 "\$tmp"/)
+  assert.deepEqual([...s.matchAll(/grep -v '([^']+)'/g)].map(m => m[1]), ['^APP_ORIGIN_EXTRA='])
+})
+
 test('Windows 점검 스크립트: UTF-8 BOM(Windows PowerShell 5.1 한글), 헬스 체크 주소만 씀', () => {
   const buf = readFileSync(new URL('../deploy/windows/check-haru.ps1', import.meta.url))
   assert.deepEqual([...buf.subarray(0, 3)], [0xef, 0xbb, 0xbf])
