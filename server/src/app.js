@@ -21,7 +21,8 @@ const fail = (status, code, message) => json({ error: { code, message } }, statu
 
 /** 환경 변수 → 설정. 초대 코드가 없거나 짧으면 가입을 막습니다(로그인은 됨). */
 export function configFrom(env) {
-  return { origin: String(env.APP_ORIGIN || '').replace(/\/$/, ''), signupCode: String(env.SIGNUP_CODE || ''), mfdsKey: String(env.MFDS_API_KEY || '') }
+  const clean = v => String(v || '').trim().replace(/\/$/, '')
+  return { origin: clean(env.APP_ORIGIN), extraOrigin: clean(env.APP_ORIGIN_EXTRA), signupCode: String(env.SIGNUP_CODE || ''), mfdsKey: String(env.MFDS_API_KEY || '') }
 }
 
 async function body(req) {
@@ -55,6 +56,7 @@ const FOOD_ERRORS = {
 
 export function createApp({ db, config, now = () => Date.now(), fetchImpl = globalThis.fetch }) {
   const searches = new Map() // 사용자별 1분 검색 수(메모리). 공공 API 호출 한도 보호
+  const origins = [config.origin, config.extraOrigin].filter(Boolean) // 정확히 같은 주소만 받음
   const location = locationOf(config), version = CONSENT_VERSIONS[location]
   const me = async (userId, username) => ({ id: userId, username, consents: await consents(db, userId), consentVersion: version, location })
   const signedIn = async (userId, username) => json(await me(userId, username), 200, { 'Set-Cookie': setCookie(SESSION_COOKIE, await createSession(db, userId, now()), SESSION_DAYS * 86400) })
@@ -63,7 +65,7 @@ export function createApp({ db, config, now = () => Date.now(), fetchImpl = glob
     const url = new URL(req.url), path = url.pathname.replace(/^\/api\/v1/, ''), method = req.method
     const ip = req.headers.get('CF-Connecting-IP') || 'local'
     try {
-      if (method !== 'GET' && method !== 'HEAD' && req.headers.get('Origin') !== config.origin) return fail(403, 'ORIGIN', '허용하지 않은 요청이에요.')
+      if (method !== 'GET' && method !== 'HEAD' && !origins.includes(req.headers.get('Origin'))) return fail(403, 'ORIGIN', '허용하지 않은 요청이에요.')
 
       if (path === '/health') return json({ ok: true, signup: config.signupCode.length >= SIGNUP_CODE_MIN })
 

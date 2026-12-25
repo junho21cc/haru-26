@@ -4,6 +4,7 @@
 //   DATABASE_URL  postgresql://haru:비밀번호@127.0.0.1:5432/haru
 //   SIGNUP_CODE   회원가입 초대 코드(12자 이상)
 //   APP_ORIGIN    브라우저가 여는 주소, 예: https://haru.test (바꾸는 요청의 Origin 검사)
+//   APP_ORIGIN_EXTRA  함께 받을 두 번째 주소(선택). 휴대폰용 Tailscale 주소. deploy/ubuntu/phone.sh가 넣음
 //   PORT, HOST    기본 3000, 127.0.0.1. 바깥에서는 Caddy(HTTPS)를 거쳐서만 들어옵니다.
 //   PG_POOL_MAX   DB 연결 수(기본 10)
 //   MFDS_API_KEY  공공 식품영양성분 DB 서비스 키(data.go.kr, 선택). 없으면 공공 DB 검색만 꺼짐

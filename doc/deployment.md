@@ -32,7 +32,20 @@ GitHub 저장소의 **Settings → Pages → Build and deployment**에서 게시
 4. 브라우저를 다시 열고 `https://haru.test`에서 초대 코드로 가입합니다.
 5. 업데이트는 `main`에 병합한 뒤 VM에서 `sudo bash /opt/haru/deploy/ubuntu/update.sh`. 비밀번호 재설정은 `sudo -u haru bash -c 'set -a; . /etc/haru/haru.env; node /opt/haru/db/reset-password.js 아이디'`.
 
-VM의 IP가 바뀌면 `connect-vm.ps1`을 새 IP로 다시 실행합니다. Firefox는 Windows 인증서 저장소를 쓰지 않으므로 Chrome·Edge를 씁니다. 휴대폰 접속이 필요해지면 브리지 네트워크나 Tailscale을 검토합니다.
+VM의 IP가 바뀌면 `connect-vm.ps1`을 새 IP로 다시 실행합니다. Firefox는 Windows 인증서 저장소를 쓰지 않으므로 Chrome·Edge를 씁니다.
+
+### 휴대폰 접속(Tailscale) `스크립트 준비됨`
+
+2026-12-26 결정: 휴대폰은 Tailscale(내 기기끼리만 통하는 사설망, 개인용 무료)로 접속합니다. 인터넷 공개(funnel)나 포트포워딩은 하지 않습니다.
+
+1. VM에서 `sudo bash /opt/haru/deploy/ubuntu/phone.sh`를 실행합니다. 화면에 나오는 주소를 브라우저에서 열어 로그인하고, HTTPS를 켜라는 주소가 나오면 그것도 엽니다. 끝에 `OK  https://haru.<내 이름>.ts.net:8443`이 나옵니다.
+2. 휴대폰에 Tailscale 앱을 설치해 같은 계정으로 로그인하고 그 주소를 엽니다. 하루씩에 로그인하면 동기화됩니다.
+3. 서버가 갑자기 끊기지 않게 하려면 Tailscale 관리 화면의 Machines에서 `haru`의 키 만료를 끌 수 있습니다(대신 VM이 다시 로그인할 필요가 없어져 보안은 조금 약해집니다).
+
+- `https://haru.test`는 그대로 씁니다. 서버는 `APP_ORIGIN`과 `APP_ORIGIN_EXTRA`(스크립트가 넣음) 두 주소의 요청만 받습니다.
+- 443은 Caddy가 쓰므로 8443을 씁니다. 인증서는 Tailscale이 공인 인증서로 발급해 휴대폰에 따로 등록할 것이 없습니다. 기기 이름과 주소는 공개 인증서 기록에 남으므로 이름에 개인정보를 넣지 않습니다.
+- 기록은 VM에만 저장됩니다. 기기 이름, 접속 정보는 Tailscale이 관리합니다. 같은 Tailscale 계정의 기기는 VM의 SSH와 Caddy 포트에도 닿으므로 다른 사람을 초대하지 않습니다.
+- 끄기: `sudo bash /opt/haru/deploy/ubuntu/phone.sh off`
 
 ## Vercel·Neon 설정 `보류`
 
