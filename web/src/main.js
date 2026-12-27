@@ -21,7 +21,7 @@ import { applyText, adjustedTarget } from './domain/coach.js'
 import { targetOn } from './domain/insights.js'
 import * as AV from './ui/auth-view.js'
 import { recommend } from './domain/recommend.js'
-import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord, checkUntil, revertLast, draftEnd, syncEnd, movePlan } from './domain/plan.js'
+import { planVersion, checkDraft, applyEdits, diff, hasWorkoutRecord, itemHasRecord, checkUntil, revertLast, draftEnd, syncEnd, movePlan, parseWeights, weightsOf } from './domain/plan.js'
 import { josa } from './domain/text.js'
 import { evaluate } from './domain/profile.js'
 import { num, lastSets } from './domain/records.js'
@@ -284,6 +284,7 @@ document.addEventListener('click', e => {
     'sub-all': () => swapAll(+el.dataset.j, el.dataset.name),
     'sub-undo': () => swapToday(+el.dataset.j, ''),
     'fill-last': () => fillLast(+el.dataset.j),
+    'fill-plan': () => fillPlan(+el.dataset.j),
     'set-status': () => { setDay('status', S.d.status === el.dataset.status ? '' : el.dataset.status); renderKeep() },
     progress: () => decide(el.dataset.name, el.dataset.decision),
     'timer-stop': () => { S.timerEnd = 0; tick() },
@@ -498,6 +499,12 @@ function fillLast(j) {
     if (w && !S.d['w' + j + k]) setDay('w' + j + k, w)
     if (r && !S.d['r' + j + k]) setDay('r' + j + k, r)
   })
+  renderKeep()
+}
+
+/** 계획에 정한 세트별 무게를 빈 칸에만 넣습니다. */
+function fillPlan(j) {
+  weightsOf(S.day?.items[j]).forEach((w, k) => { if (!S.d['w' + j + k]) setDay('w' + j + k, String(w)) })
   renderKeep()
 }
 
@@ -1060,7 +1067,7 @@ function editDraft(fn) {
   render()
 }
 
-const DRAFT_NUM = ['weeks', 'level', 'sets', 'cardioMin', 'kg', 'rest']
+const DRAFT_NUM = ['weeks', 'level', 'sets', 'cardioMin', 'rest']
 /** 초안 칸 입력. 글자 입력 중에는 화면을 다시 그리지 않고 예상 시간과 오류만 고칩니다. */
 function setDraft(el, rerender) {
   let d = structuredClone(S.meta.planDraft)
@@ -1077,9 +1084,10 @@ function setDraft(el, rerender) {
     }
   } else if (el.dataset.item !== undefined) {
     const it = slot.items[+el.dataset.item]
-    it[k] = v
-    if (['kg', 'rest'].includes(k) && v === '') delete it[k]
-    if (k === 'name') { delete it.kg; delete it.reps } // 무게와 반복은 종목마다 달라서 새 종목 기본값으로
+    if (k === 'kg') { delete it.kg; delete it.kgs; Object.assign(it, parseWeights(v)) }
+    else it[k] = v
+    if (k === 'rest' && v === '') delete it[k]
+    if (k === 'name') { delete it.kg; delete it.kgs; delete it.reps } // 무게와 반복은 종목마다 달라서 새 종목 기본값으로
   }
   else if (k === 'type') Object.assign(slot, v === 'rest' ? { type: 'rest', title: '휴식', items: [], cardio: null } : { type: v, title: slot.type === 'rest' ? (v === 'cardio' ? '유산소' : '근력') : slot.title })
   else if (k === 'cardioName') slot.cardio = v ? { name: v, min: slot.cardio?.min || 15, max: 180 } : null
