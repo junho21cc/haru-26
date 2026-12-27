@@ -45,7 +45,7 @@ ${ex.length ? `<div class=card><b>종목별 기록</b><div class=scroll><table><
 
   const food = `<h2>식단</h2><div class=card><div class=row><b>평균 섭취</b><strong>${f.kcal === null ? '—' : n0(f.kcal) + ' kcal'}</strong></div><p class=sub>단백질 ${f.protein === null ? '—' : n0(f.protein) + 'g'} · 기록을 마친 날 ${f.finished}일 / ${f.days}일${f.missing ? ` · 영양값이 빈 음식 ${f.missing}개 제외` : ''}</p>
 <div class=row><b>식단 실천율</b><b>${pct(f.adherence)}</b></div><p class=sub>계획대로 먹은 끼니 ${f.mealsDone} / ${f.meals} · 미기록 끼니 ${f.mealsNone}</p>
-${how('평균 섭취 = 기록을 마친 날의 섭취 합 ÷ 그 일수. 일부만 기록한 날은 빼요. 계획대로 먹은 끼니는 계획 식단 하루 추정치의 1/3로 넣는 추정이에요. 식단 실천율 = 계획대로 먹은 끼니 ÷ 지난 끼니이고, 미기록 끼니도 분모에 넣어요.')}</div>`
+${how('평균 섭취 = 기록을 마친 날의 섭취 합 ÷ 그 일수. 일부만 기록한 날은 빼요. 계획대로 먹은 끼니는 계획 식단 하루 추정치의 1/3로 넣는 추정이에요. 식단 실천율 = 계획대로 먹은 끼니 ÷ 그날 계획한 끼니이고, 미기록 끼니도 분모에 넣어요. 내 식단을 쓰는 날은 음식을 정해 둔 끼니(간식 포함)만, 그 밖의 날은 아침·점심·저녁을 세요. 계획에 없던 끼니는 빼요.')}</div>`
 
   const money = moneyStats(range, list(range))
 

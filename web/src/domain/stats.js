@@ -1,7 +1,8 @@
 // 기간별 통계. 계산 기준은 doc/requirements.md 4절입니다.
 // 입력: dates(날짜 축), dayOf(날짜 → 계획 하루), days(기록), today. 모든 결과에 기록 일수를 함께 돌려줍니다.
 import { num } from './records.js'
-import { dayStatus, setCount, setDone, intake, mealState, MAX_SETS } from './log.js'
+import { dayStatus, setCount, setDone, intake, MAX_SETS } from './log.js'
+import { plannedSlotsOf, slotState } from './meals.js'
 import { addDays, weekday } from './dates.js'
 import { bodyComposition } from './nutrition.js'
 import { byName, MUSCLES } from './exercises.js'
@@ -98,15 +99,17 @@ export function muscles({ dates, dayOf, days, today }, range) {
   return { list: Object.values(m).sort((a, b) => b.sets - a.sets || b.helped - a.helped), sets, other }
 }
 
-/** 평균 섭취(기록을 마친 날만)와 식단 실천율(계획대로 먹은 끼니 ÷ 지난 끼니) */
-export function diet({ dates, days, today, planOf }, range) {
+/** 평균 섭취(기록을 마친 날만)와 식단 실천율(계획대로 먹은 끼니 ÷ 지난 계획 끼니. 계획에 없던 끼니는 빼고 셉니다) */
+export function diet({ dates, days, today, planOf, items = {} }, range) {
+  const slotsOn = plannedSlotsOf(items)
   const list = inRange(dates, range).filter(d => d <= today)
   let kcal = 0, protein = 0, finished = 0, missing = 0, mealsPlan = 0, mealsDone = 0, mealsNone = 0
   for (const d of list) {
     const e = days[d] || {}
     if (e.foodDone) { const t = intake(e, planOf(d)); kcal += t.kcal; protein += t.protein; finished++; missing += t.missing }
-    if (d === today && ![0, 1, 2].some(k => mealState(e, k))) continue
-    for (const k of [0, 1, 2]) { mealsPlan++; const s = mealState(e, k); if (s === 'plan') mealsDone++; if (!s) mealsNone++ }
+    const plan = slotsOn(d)
+    if (d === today && !plan.some(s => slotState(e, s.id))) continue
+    for (const { id } of plan) { mealsPlan++; const s = slotState(e, id); if (s === 'plan') mealsDone++; if (!s) mealsNone++ }
   }
   return { finished, days: list.length, kcal: finished ? kcal / finished : null, protein: finished ? protein / finished : null, missing,
     meals: mealsPlan, mealsDone, mealsNone, adherence: mealsPlan ? mealsDone / mealsPlan : null }

@@ -82,6 +82,25 @@ export function planned(diet, date, slotId) {
 }
 
 /**
+ * 날짜 → 그날 계획한 끼니 [{ id, name }]. 실천율의 분모입니다.
+ * 내 식단을 쓰는 날은 음식을 정해 둔 끼니만(간식 포함, 두 끼만 정했으면 두 끼), 그 밖의 날은 기본 계획의 아침·점심·저녁.
+ * 그날의 식단으로 정하므로 오늘 끼니를 켜거나 꺼도 지난 날의 실천율은 바뀌지 않습니다.
+ */
+export function plannedSlotsOf(items = {}) {
+  const all = slots(items, { all: true }), base = all.filter(s => s.base), list = diets(items)
+  return date => {
+    const d = list.filter(x => x.from <= date).at(-1)
+    return d && !d.off ? all.filter(s => planned(d, date, s.id).length) : base
+  }
+}
+
+/** 그날 화면에 보일 끼니: 켜 둔 끼니 + 꺼 두었어도 계획이나 기록이 있는 끼니 */
+export function daySlots(items, date, e = {}) {
+  const diet = dietFor(items, date)
+  return slots(items, { all: true }).filter(s => s.on || planned(diet, date, s.id).length || slotState(e, s.id))
+}
+
+/**
  * 고칠 때 쓸 버전. 오늘이나 이후에 시작하는 버전이 있으면 그것을 고치고,
  * 이미 시작한(지난날부터 쓰던) 버전이면 오늘부터 시작하는 복사본을 새로 만듭니다.
  * 결과 { key|null, fields(새로 만들 때의 값) }

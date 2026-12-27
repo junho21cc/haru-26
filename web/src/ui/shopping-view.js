@@ -15,7 +15,7 @@ const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`
 
 function itemRow(it, open) {
   const pack = typeof it.size === 'number' ? `${q(it.size)}${u(it.unit)}${typeof it.price === 'number' ? ' ' + won(it.price) : ''}${it.store ? ' · ' + esc(it.store) : ''}` : '처음 사는 식품 · 포장·금액 모름'
-  const need = typeof it.need === 'number' ? `<br><small>필요 ${q(it.need)}${u(it.basisUnit)} · 있음 ${q(it.have || 0)}${u(it.basisUnit)} · 모자람 ${q(it.short || 0)}${u(it.basisUnit)}${it.unknown ? ` · 양을 못 바꾼 계획 ${it.unknown}개` : ''}</small>` : ''
+  const need = typeof it.need === 'number' ? `<br><small>필요 ${q(it.need)}${u(it.basisUnit)} · 있음 ${q(it.have || 0)}${u(it.basisUnit)} · 모자람 ${q(it.short || 0)}${u(it.basisUnit)}${it.lost ? ` · 있는 것 중 ${q(it.lost)}${u(it.basisUnit)}은 소비기한 안에 다 못 먹어요` : ''}${it.unknown ? ` · 양을 못 바꾼 계획 ${it.unknown}개` : ''}</small>` : ''
   const exp = itemExpected(it)
   if (!open) return `<div class="line row"><span class=grow>${esc(it.name)} × ${it.packs ?? 1}</span></div>`
   return `<div class="line row"><input type=checkbox data-sh-check="${esc(it.key)}" ${it.checked ? 'checked' : ''} aria-label="${esc(it.name)} 담음"><div class=grow><b>${esc(it.name)}</b>${need}<br><small>포장 ${pack}</small></div>
@@ -54,7 +54,7 @@ function listCard(l) {
 export function shopping() {
   const hasDiet = diets(S.items).some(d => !d.off)
   const from = S.today, to = addDays(S.today, 6)
-  const make = `<div class=card><p class=sub>${hasDiet ? '내 식단에 필요한 양에서 지금 재고를 빼고, 지난번에 산 포장 단위와 가격으로 개수와 예상 금액을 채워요.' : '식단 탭에서 "내 식단"을 만들면 필요한 양을 계산해 줘요. 지금은 빈 목록을 만들어 직접 더할 수 있어요.'}</p>
+  const make = `<div class=card><p class=sub>${hasDiet ? '내 식단에 필요한 양에서 지금 재고를 날짜순으로(소비기한 당일까지) 빼고, 지난번에 산 포장 단위와 가격으로 개수와 예상 금액을 채워요.' : '식단 탭에서 "내 식단"을 만들면 필요한 양을 계산해 줘요. 지금은 빈 목록을 만들어 직접 더할 수 있어요.'}</p>
 <div class=grid><label class=field>시작<input id=sh-from type=date value="${esc(from)}"></label><label class=field>끝<input id=sh-to type=date value="${esc(to)}"></label></div><button class="soft wide" data-action="sh-make">장보기 목록 만들기</button></div>`
   const all = lists()
   return `<h2>장보기 목록</h2><div class=shop>${all.filter(l => l.status !== 'done').map(listCard).join('')}${make}${all.filter(l => l.status === 'done').slice(0, 5).map(listCard).join('')}</div>`

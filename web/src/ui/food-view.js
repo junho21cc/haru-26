@@ -9,7 +9,7 @@ import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
 import { inventory } from './inventory-view.js'
 import { intakeCost } from '../domain/inventory.js'
 import { ALLERGENS } from '../domain/life.js'
-import { slotState, planned, plannedSum, nextDiet } from '../domain/meals.js'
+import { daySlots, slotState, planned, plannedSum, nextDiet } from '../domain/meals.js'
 import { weekday } from '../domain/dates.js'
 import { mySlots, todayDiet } from '../actions/meals.js'
 import { recommendCard } from './recommend-view.js'
@@ -62,7 +62,7 @@ function dietCard() {
   const t = todayDiet(S.today) || next || {}
   const day = S.dietDay ?? weekday(date), field = 'd' + day
   const tabs = `<div class="row wrap">${DAYS.map((d, n) => `<button class="soft small ${n === day ? 'on' : ''}" aria-pressed="${n === day}" data-action="diet-day" data-n="${n}">${d}</button>`).join('')}</div>`
-  const rows = mySlots().map(sl => {
+  const rows = mySlots({ all: true }).filter(sl => sl.on || t[field]?.[sl.id]?.length).map(sl => {
     const list = t[field]?.[sl.id] || []
     return `<p><b>${esc(sl.name)}</b> <small>${list.length ? kcalOf(list) : '계획 없음'}</small></p>${list.map((f, n) => `<div class="line row"><span class=grow>${esc(f.name)} <small>${amountText(f)}</small></span><button class="soft small" data-action="diet-remove" data-slot="${esc(sl.id)}" data-n="${n}">빼기</button></div>`).join('')}`
   }).join('')
@@ -100,7 +100,7 @@ export function recent() {
 export function food() {
   const { r, i } = S, future = dates[i] > S.today, diet = todayDiet(dates[i])
   const names = Object.fromEntries(mySlots({ all: true }).map(x => [x.id, x.name]))
-  const meals = mySlots().map(sl => slotCard(sl, diet, future)).join('') + `<div class=row><button class="soft small" data-action="slot-edit">끼니 설정</button></div>${slotSettings()}${dietCard()}${recommendCard()}`
+  const meals = daySlots(S.items, dates[i], S.d).map(sl => slotCard(sl, diet, future)).join('') + `<div class=row><button class="soft small" data-action="slot-edit">끼니 설정</button></div>${slotSettings()}${dietCard()}${recommendCard()}`
   const list = foods().map((f, n) => `<div class="line row"><div class=grow>${f.slot && names[f.slot] ? `<span class=tag>${esc(names[f.slot])}</span> ` : ''}<b>${esc(f.name)}</b> <small>${esc(f.amount)}${esc(f.unit)}${f.recipe ? ' · ' + esc(f.recipe) + ' 재료' : ''}</small><br><small>${f.kcal === '' ? '열량 모름' : n0(num(f.kcal)) + 'kcal'} · 단백질 ${f.protein === '' ? '모름' : esc(f.protein) + 'g'}${f.sodium !== '' && f.sodium != null ? ' · 나트륨 ' + esc(f.sodium) + 'mg' : ''}</small>${stockLine(f, n)}</div><button class="soft small" aria-label="${esc(f.name)} 빼기" data-action="food-remove" data-n="${n}">빼기</button></div>`).join('') + costLine(foods())
   const add = addSection(list)
   const water = `<h2>물·음료</h2><div class="card row"><div><strong id=water>${n0(num(S.d.water))}</strong> mL${S.meta.targets?.length && S.meta.targets.at(-1).water ? ` / ${n0(S.meta.targets.at(-1).water)}` : ''}</div><span class=row><button class="soft small" data-action="water" data-ml="200">+200</button><button class="soft small" data-action="water" data-ml="500">+500</button><button class="soft small" data-action="water" data-ml="0">0</button></span></div>`

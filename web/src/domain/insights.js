@@ -84,6 +84,20 @@ export function foodSpending(txns, cats, range, today) {
 }
 
 /**
+ * 식단 추천의 하루 식비. life.foodBudgetMode: 'fixed'(기본) 월 식비 ÷ 30 · 'left' (월 식비 − 이번 달 식비 지출) ÷ 오늘 포함 남은 날(0 아래로는 안 내려감)
+ * 결과 null(월 식비 없음) | { mode, amount, budget, spent?, daysLeft? }
+ */
+export function dailyFoodBudget(life = {}, txns, cats, today) {
+  const budget = Number(life.foodBudget)
+  if (!(budget > 0)) return null
+  if (life.foodBudgetMode !== 'left') return { mode: 'fixed', amount: Math.round(budget / 30), budget }
+  const [y, m, d] = today.split('-').map(Number)
+  const daysLeft = new Date(Date.UTC(y, m, 0)).getUTCDate() - d + 1
+  const spent = foodSpending(txns, cats, [today.slice(0, 8) + '01', today], today).food
+  return { mode: 'left', amount: Math.max(0, Math.floor((budget - spent) / daysLeft)), budget, spent, daysLeft }
+}
+
+/**
  * 식품별 가격 지표. 최근 산 묶음의 단가로 계산합니다. g 환산이 없는 식품은 100g당 지표를 빼고(null),
  * 단백질·열량 값이 없으면 그 지표만 뺍니다.
  */

@@ -223,6 +223,9 @@ export function conditions(input, level = input.level >= 2 ? 2 : 1) {
   return { available: [...new Set(avail)], mode: input.mode || 'mixed', excluded: input.excluded || [], injuries: input.injuries || [], level }
 }
 
+// 기구 종목이 있으면 그쪽을 먼저 권하는 맨몸 종목(기구가 없을 때 빈자리를 채움)
+const AFTER_GEAR = ['맨몸 스쿼트', '무릎 푸시업', '푸시업']
+
 /**
  * 후보 순위. 같은 입력이면 같은 순서입니다.
  * 선호 운동 → 쓰고 싶은 기구를 쓰는 종목 → 목표에 맞는 종목(근육 증가면 무게를 더할 수 있는 기구 종목) → 낮은 난이도 → 사전 순서
@@ -232,7 +235,7 @@ export function ranker({ preferred = [], wanted = [], goal, cond }) {
     const used = gearFor(e, cond.available, cond.mode) || []
     const loadable = used.some(loadsWeight)
     return (preferred.includes(e.name) ? 1000 : 0) + (used.some(id => wanted.includes(id)) ? 100 : 0) +
-      (goal === 'gain' && loadable ? 10 : 0) + (goal !== 'gain' && isBodyweight(e) && cond.mode !== 'equipment' ? 1 : 0) - e.level * 20
+      (goal === 'gain' && loadable ? 10 : 0) + (goal !== 'gain' && isBodyweight(e) && !AFTER_GEAR.includes(e.name) && cond.mode !== 'equipment' ? 1 : 0) - e.level * 20
   }
   return list => list.map((e, k) => [e, score(e), k]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(x => x[0])
 }

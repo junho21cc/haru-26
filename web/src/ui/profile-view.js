@@ -8,7 +8,7 @@ import { evaluate, LIMITS, currentTarget } from '../domain/profile.js'
 import { num } from '../domain/records.js'
 import { esc } from './html.js'
 import { josa } from '../domain/text.js'
-import { COOK, DIETS, MEALS, ALLERGENS, lifeProblems } from '../domain/life.js'
+import { COOK, BUDGET_MODES, DIETS, MEALS, ALLERGENS, lifeProblems } from '../domain/life.js'
 import { WEEKDAYS } from '../domain/dates.js'
 
 const box = owner => S.meta[owner] || {}
@@ -62,7 +62,8 @@ ${input('life', 'wake', '기상 시각', 'time')}
 ${input('life', 'sleep', '취침 시각', 'time')}
 ${input('life', 'foodBudget', '월 식비 예산(원)', 'number', 'step="1000"')}
 ${input('life', 'livingBudget', '월 생활비 예산(원)', 'number', 'step="1000"')}
-</div>${select('life', 'cook', '직접 조리', COOK)}
+</div>${select('life', 'foodBudgetMode', '식단 추천의 하루 식비', BUDGET_MODES)}
+${select('life', 'cook', '직접 조리', COOK)}
 <p class=sub>식사할 수 있는 때</p><div class=chips>${Object.entries(MEALS).map(([k, t]) => check('life', 'm_' + k, t)).join('')}</div>
 <p class=sub>일하는 요일</p><div class=chips>${WEEKDAYS.map((t, d) => check('life', 'w' + d, t)).join('')}</div>
 <div id=life-problems>${problems.map(p => `<p class=warn-text>${esc(p)}</p>`).join('')}</div></div>`

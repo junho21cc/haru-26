@@ -4,6 +4,8 @@
 // 아픈 부위는 운동 환경(meta.env의 a_부위)에 이미 있어 여기서 다시 받지 않습니다.
 
 export const COOK = { none: '조리하지 않음(사 먹거나 데우기만)', simple: '간단한 조리(15분 안쪽)', full: '직접 요리 가능' }
+/** 식단 추천의 하루 식비 기준 */
+export const BUDGET_MODES = { fixed: '매일 같은 금액(월 식비 ÷ 30)', left: '이번 달 남은 식비 ÷ 남은 날' }
 export const DIETS = { none: '제한 없음', vegetarian: '채식(유제품·달걀 허용)', vegan: '비건', pescatarian: '페스코(생선 허용)', noPork: '돼지고기 제외', lowSodium: '저염' }
 export const MEALS = { breakfast: '아침', lunch: '점심', dinner: '저녁', snack: '간식' }
 /** 식품 알레르기 표시 대상(식품 등의 표시기준). 직접 쓴 항목도 받습니다. */
