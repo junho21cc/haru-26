@@ -66,6 +66,7 @@ ${input('life', 'livingBudget', '월 생활비 예산(원)', 'number', 'step="10
 ${select('life', 'cook', '직접 조리', COOK)}
 <p class=sub>식사할 수 있는 때</p><div class=chips>${Object.entries(MEALS).map(([k, t]) => check('life', 'm_' + k, t)).join('')}</div>
 <p class=sub>일하는 요일</p><div class=chips>${WEEKDAYS.map((t, d) => check('life', 'w' + d, t)).join('')}</div>
+<p class=sub>식단 추천은 직접 조리에 맞지 않는 식품을 빼고, 식사할 수 있는 때만 채우고, 일하는 날에는 바로 먹거나 데우기만 하는 식품을 먼저 골라요. 식품의 조리 방법은 식품 편집의 식품 정보에서 표시해요.</p>
 <div id=life-problems>${problems.map(p => `<p class=warn-text>${esc(p)}</p>`).join('')}</div></div>`
 }
 

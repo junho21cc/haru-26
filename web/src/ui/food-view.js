@@ -4,7 +4,7 @@ import { intake, MEALS } from '../domain/log.js'
 import { currentTarget } from '../domain/profile.js'
 import { num } from '../domain/records.js'
 import { icon, esc, check, field, link } from './html.js'
-import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor, looksLikeBarcode, normalizeBarcode, FOOD_CATEGORIES, STORAGE, dateText } from '../domain/food.js'
+import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor, looksLikeBarcode, normalizeBarcode, FOOD_CATEGORIES, STORAGE, PREP, dateText } from '../domain/food.js'
 import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
 import { inventory } from './inventory-view.js'
 import { intakeCost } from '../domain/inventory.js'
@@ -116,7 +116,7 @@ const val = v => (v === '' || v == null ? '' : esc(v))
 const per = f => `${num1(f.basis)}${f.basisUnit === 'ml' ? 'mL' : esc(f.basisUnit)}당 ${typeof f.kcal === 'number' ? num1(f.kcal) + 'kcal' : '열량 모름'}`
 
 /** 분류·보관·출처 한 줄 */
-const about = f => [FOOD_CATEGORIES[f.category], f.maker && esc(f.maker), STORAGE[f.storage] && STORAGE[f.storage] + ' 보관', f.source === 'mfds' && '식약처 공공 DB', dateText(f.sourceDate) && dateText(f.sourceDate) + ' 기준'].filter(Boolean).join(' · ')
+const about = f => [FOOD_CATEGORIES[f.category], f.maker && esc(f.maker), STORAGE[f.storage] && STORAGE[f.storage] + ' 보관', PREP[f.prep], f.source === 'mfds' && '식약처 공공 DB', dateText(f.sourceDate) && dateText(f.sourceDate) + ' 기준'].filter(Boolean).join(' · ')
 
 /** 내 식품 검색 결과. 검색어를 칠 때마다 이 부분만 다시 그립니다. */
 export function foodResults() {
@@ -199,7 +199,7 @@ ${inp('name', '이름', f.name, 'maxlength=40')}${inp('brand', '브랜드 · 선
 ${inp('basis', '영양 기준량', f.basis ?? 100)}<label class=field>기준 단위<select id=fe-basisUnit>${BASIS_UNITS.map(u => `<option value="${u}" ${(f.basisUnit || 'g') === u ? 'selected' : ''}>${u === 'ml' ? 'mL' : u}</option>`).join('')}</select></label>
 ${NUTRIENTS.filter(n => n.basic).map(nut).join('')}</div>
 <details><summary>상세 영양</summary><div class=grid>${NUTRIENTS.filter(n => !n.basic).map(nut).join('')}</div></details>
-<details ${f.maker || f.category || f.storage || f.sourceDate ? 'open' : ''}><summary>식품 정보 · 선택</summary><div class=grid>${inp('maker', '제조사', f.maker, 'maxlength=40')}${pick('category', '분류', FOOD_CATEGORIES, f.category)}${pick('storage', '보관 방법', STORAGE, f.storage)}${inp('sourceDate', '영양 정보 기준일', dateText(f.sourceDate), 'type=date')}</div><small>분류로도 찾을 수 있고, 보관 방법은 재고를 넣을 때 보관 장소로 쓰여요. 기준일은 포장지나 자료의 영양 정보를 확인한 날이에요.</small></details>
+<details ${f.maker || f.category || f.storage || f.prep || f.sourceDate ? 'open' : ''}><summary>식품 정보 · 선택</summary><div class=grid>${inp('maker', '제조사', f.maker, 'maxlength=40')}${pick('category', '분류', FOOD_CATEGORIES, f.category)}${pick('storage', '보관 방법', STORAGE, f.storage)}${pick('prep', '조리', PREP, f.prep)}${inp('sourceDate', '영양 정보 기준일', dateText(f.sourceDate), 'type=date')}</div><small>분류로도 찾을 수 있고, 보관 방법은 재고를 넣을 때 보관 장소로 쓰여요. 기준일은 포장지나 자료의 영양 정보를 확인한 날이에요.</small></details>
 <details ${f.units || f.gPerMl ? 'open' : ''}><summary>단위 환산</summary><p class=sub>예: 기준이 g인 즉석밥은 "개 = 210". 정보가 없으면 g과 mL를 같다고 보지 않아요.</p><div class=grid>
 ${units.map(([u, v], n) => `<label class=field>단위 이름<input id="fe-u${n}" maxlength=10 value="${esc(u)}" placeholder="개"></label><label class=field>기준 단위로 몇<input id="fe-v${n}" type=number min=0 step=any inputmode=decimal value="${val(v)}"></label>`).join('')}
 ${inp('gPerMl', '1mL = 몇 g · 선택', f.gPerMl)}</div></details>

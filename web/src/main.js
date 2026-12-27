@@ -361,7 +361,7 @@ document.addEventListener('click', e => {
     'loc-add': () => { if (IA.addLocation($('#loc-name').value)) renderKeep() },
     slot: () => MA.setSlot(el.dataset.id, el.dataset.v),
     'rec-run': () => {
-      const day = S.dietDay ?? weekday(dates[S.i]), result = RV.runRecommend()
+      const day = S.dietDay ?? weekday(dates[S.i]), result = RV.runRecommend(day)
       let recId = ''
       if (result.status === 'ok') { const entry = RL.dietEntry(day, result); recId = entry.id; setMeta('recoLog', RL.addEntry(S.meta.recoLog, entry)) }
       S.recDraft = { day, result, recId }; renderKeep()
@@ -651,7 +651,7 @@ function refreshTxnForm() { $('#txn-form').innerHTML = MV.txnForm() }
 /** 식품 편집 칸을 읽어 저장합니다. */
 function saveFoodForm() {
   const v = id => $('#fe-' + id)?.value ?? ''
-  const form = { name: v('name'), brand: v('brand'), maker: v('maker'), category: v('category'), storage: v('storage'), sourceDate: v('sourceDate'), barcode: v('barcode'), basis: v('basis'), basisUnit: v('basisUnit'), gPerMl: v('gPerMl'), units: {} }
+  const form = { name: v('name'), brand: v('brand'), maker: v('maker'), category: v('category'), storage: v('storage'), prep: v('prep'), sourceDate: v('sourceDate'), barcode: v('barcode'), basis: v('basis'), basisUnit: v('basisUnit'), gPerMl: v('gPerMl'), units: {} }
   for (const n of NUTRIENTS) form[n.key] = v(n.key).trim()
   for (const i of [0, 1]) if (v('u' + i).trim()) form.units[v('u' + i).trim()] = v('v' + i)
   form.allergens = [...document.querySelectorAll('.fe-al:checked')].map(x => x.value)

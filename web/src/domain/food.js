@@ -1,7 +1,7 @@
 // 식품과 영양 계산 (doc/food-database.md). 화면·저장소와 상관없는 순수 함수만 둡니다.
 //
 // 식품 문서(엔티티 종류 food, domain/entities.js) 필드
-//   name 이름 · brand 브랜드 · maker 제조사 · category 분류(FOOD_CATEGORIES 키) · storage 보관 방법(STORAGE 키) · sourceDate 영양 정보 기준일 (모두 선택) · basis 영양 기준량(숫자) · basisUnit 기준 단위(g · ml · 개 · 인분 · 봉지 · 스쿱)
+//   name 이름 · brand 브랜드 · maker 제조사 · category 분류(FOOD_CATEGORIES 키) · storage 보관 방법(STORAGE 키) · prep 조리(PREP 키) · sourceDate 영양 정보 기준일 (모두 선택) · basis 영양 기준량(숫자) · basisUnit 기준 단위(g · ml · 개 · 인분 · 봉지 · 스쿱)
 //   kcal · carb · protein · fat · sodium (기본) · sugar · satFat · transFat · fiber · chol · ca · fe · k (상세)
 //     값이 없으면 키가 없습니다(미입력). 0은 실제 0입니다.
 //   units { 단위: 기준 단위로 몇 } 식품별 단위. 예: 기준이 g인 즉석밥 { 개: 210 }
@@ -34,6 +34,9 @@ export const DETAIL = NUTRIENTS.filter(n => !n.basic).map(n => n.key)
 /** 식품 분류와 보관 방법(보관 장소 location:{키}와 같은 키). 키를 저장하고 이름은 바꿀 수 있습니다. */
 export const FOOD_CATEGORIES = { grain: '밥·빵·면', meat: '고기', fish: '생선·해산물', eggbean: '달걀·콩·두부', dairy: '우유·유제품', veg: '채소·버섯', fruit: '과일', nut: '견과', snack: '간식', drink: '음료', ready: '가공·즉석식품', sauce: '양념·기름', supplement: '보충제', etc: '기타' }
 export const STORAGE = { pantry: '실온', fridge: '냉장', freezer: '냉동' }
+
+/** 먹기 전에 필요한 조리. 앞쪽일수록 손이 덜 갑니다(순서를 씁니다). */
+export const PREP = { ready: '바로 먹음', heat: '데우기만', simple: '간단한 조리(15분 안쪽)', cook: '오래 조리(15분 넘게)' }
 
 /** 'YYYYMMDD'·'YYYY-MM-DD…' → 'YYYY-MM-DD'. 날짜가 아니면 빈 문자열 */
 export function dateText(v) {
@@ -137,6 +140,7 @@ export function foodFromForm(form) {
   if ('maker' in form) fields.maker = text(form.maker, 40) || null
   if ('category' in form) fields.category = Object.hasOwn(FOOD_CATEGORIES, form.category) ? form.category : null
   if ('storage' in form) fields.storage = Object.hasOwn(STORAGE, form.storage) ? form.storage : null
+  if ('prep' in form) fields.prep = Object.hasOwn(PREP, form.prep) ? form.prep : null
   if ('sourceDate' in form) {
     fields.sourceDate = dateText(form.sourceDate) || null
     if (form.sourceDate && !fields.sourceDate) problems.push('기준일을 확인해 주세요.')

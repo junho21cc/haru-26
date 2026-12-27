@@ -1,5 +1,5 @@
 // 생활 환경(meta.life)과 건강 제한(meta.limits). requirements.md PRF-09·PRF-10.
-// 식단 추천(6-5)·예산(6-6)이 이 값을 읽습니다. 지금은 입력과 정리만 합니다.
+// 식단 추천(6-5)·예산(6-6)이 이 값을 읽습니다. 식단 추천은 직접 조리·식사할 수 있는 때·일하는 요일을 씁니다(recommend-diet.js).
 // 민감 정보는 최소로: 진단명은 묻지 않고(건강 확인은 meta.health), 알레르기·피하는 음식처럼 추천에 꼭 필요한 것만 둡니다.
 // 아픈 부위는 운동 환경(meta.env의 a_부위)에 이미 있어 여기서 다시 받지 않습니다.
 
@@ -39,6 +39,12 @@ export function lifeProblems(life = {}) {
   }
   if (Number(life.foodBudget) > Number(life.livingBudget) && life.livingBudget) out.push('월 식비가 월 생활비보다 커요. 생활비에 식비가 포함되는지 확인해 주세요.')
   return [...new Set(out)]
+}
+
+/** 식사할 수 있는 때로 고른 기본 끼니 id. 아무것도 고르지 않았으면 null(제한 없음) */
+export function mealSlotsOf(life = {}) {
+  if (!Object.keys(MEALS).some(k => life['m_' + k])) return null
+  return ['breakfast', 'lunch', 'dinner'].flatMap((k, i) => (life['m_' + k] ? ['meal' + i] : []))
 }
 
 /** 일하는 요일 [0(월)..6(일)], dates.js WEEKDAYS 순서 */
