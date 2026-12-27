@@ -36,7 +36,21 @@ test('보유량: 단위 환산, 기간 시작 전에 소비기한 지나는 묶�
     'move:1': { batch: 'batch:r1', kind: 'eat', delta: -1, date: '2027-01-02' },
     'move:2': { batch: 'batch:r4', kind: 'eat', delta: -1, date: '2027-01-02' },
   }
-  assert.deepEqual(holdings(items, RICE, 'food:rice', '2027-01-04', '2027-01-04'), { have: 420, skipped: 1 })
+  const h = holdings(items, RICE, 'food:rice', '2027-01-04', '2027-01-04')
+  assert.deepEqual([h.have, h.skipped], [420, 1])
+})
+
+test('기간 도중 끝나는 재고는 소비기한 당일까지만 쓴다', () => {
+  const diet = { from: '2027-01-04' }
+  for (let d = 0; d < 7; d++) diet['d' + d] = { meal1: [entry('food:rice', 2, '개')] }
+  const items = expires => ({ 'food:rice': RICE, 'diet:a': diet,
+    'batch:old': { food: 'food:rice', unit: '개', qty: 12, cost: 12000, bought: '2027-01-01', ...(expires && { expires }) },
+    'move:1': { batch: 'batch:old', kind: 'eat', delta: -6, date: '2027-01-02' } })
+  const run = e => { const [r] = draft(items(e), '2027-01-04', '2027-01-11', '2027-01-04'); return [r.need / 210, r.have / 210, r.short / 210, r.lost / 210, r.packs, r.expected] }
+  assert.deepEqual(run(null), [16, 6, 10, 0, 1, 12000], '기한 없음')
+  assert.deepEqual(run('2027-01-04'), [16, 6, 14, 4, 2, 24000], '첫날까지: 2개만 쓰고 4개는 따로 알림')
+  assert.deepEqual(run('2027-01-05'), [16, 6, 12, 2, 1, 12000], '둘째 날까지')
+  assert.deepEqual(run('2027-01-11'), [16, 6, 10, 0, 1, 12000], '끝날까지')
 })
 
 test('포장: 최근 묶음, 지난 구매처. 초안 = 부족분만, 포장 개수 올림·예상 금액', () => {

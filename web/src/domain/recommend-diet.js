@@ -130,9 +130,10 @@ const nutri = (f, basis, k) => (has(f[k]) ? Number(f[k]) * basis / (Number(f.bas
 
 /**
  * 하루 식단 추천. slots는 켜진 끼니 [{ id, name }], target { kcal, protein }, budget 하루 식비 상한(없으면 null)
+ * owned(선택) { 식품 키: 재고(기준 단위) }를 주면 예산과 견줄 때 이미 산 재고만큼은 빼고 새로 살 금액만 봅니다(두 번 차감하지 않음).
  * 끼니마다 단백질원으로 그 끼니 단백질의 80%를 채우고, 남은 열량을 주식으로 채웁니다. 같은 날 같은 식품은 한 번만.
  */
-export function recommendDay({ items, foods, limits = {}, today, days, slots, target, budget = null }) {
+export function recommendDay({ items, foods, limits = {}, today, days, slots, target, budget = null, owned = null }) {
   const inputsUsed = { target, budget, slots: slots.map(s => s.id), foods: foods.length, limits: { allergies: allergiesOf(limits), diet: limits.diet || 'none', dislikes: listFrom(limits.dislikes) } }
   const base = { draft: [], warnings: [], blocked: {}, inputsUsed, engineVersion: ENGINE }
   if (!target?.kcal || !target?.protein) return { ...base, status: 'incomplete', reasons: ['목표 열량·단백질이 없어요. 내 정보에서 목표를 확정하면 추천할 수 있어요.'] }
@@ -178,11 +179,19 @@ export function recommendDay({ items, foods, limits = {}, today, days, slots, ta
     }
     return { kcal, protein, cost: Math.round(cost), costUnknown }
   }
+  // 예산과 견줄 금액: owned가 있으면 재고를 뺀 새로 살 양의 값, 없으면 먹는 양 전체의 값
+  const toPay = () => {
+    if (!owned) return sum().cost
+    const need = new Map()
+    for (const m of draft) for (const it of m.items) if (it.c.cost !== null) need.set(it.c, (need.get(it.c) || 0) + it.basis)
+    return Math.round([...need].reduce((s, [c, b]) => s + Math.max(0, b - (owned[c.key] || 0)) * c.cost, 0))
+  }
+  const covered = it => owned && (owned[it.c.key] || 0) >= it.basis
   // 예산: 넘으면 가장 비싼 항목부터 같은 역할의 더 싼 후보로 바꿉니다(최대 6번).
   const warnings = []
-  if (budget) {
-    for (let n = 0; n < 6 && sum().cost > budget; n++) {
-      const all = draft.flatMap(m => m.items.map(it => ({ m, it }))).filter(x => x.it.c.cost !== null).sort((a, b) => b.it.c.cost * b.it.basis - a.it.c.cost * a.it.basis)
+  if (budget !== null) {
+    for (let n = 0; n < 6 && toPay() > budget; n++) {
+      const all = draft.flatMap(m => m.items.map(it => ({ m, it }))).filter(x => x.it.c.cost !== null && !covered(x.it)).sort((a, b) => b.it.c.cost * b.it.basis - a.it.c.cost * a.it.basis)
       let swapped = false
       for (const { m, it } of all) {
         const pool = it.c.role === 'protein' ? proteins : staples
@@ -197,11 +206,11 @@ export function recommendDay({ items, foods, limits = {}, today, days, slots, ta
       if (!swapped) break
     }
   }
-  const t = sum()
+  const t = { ...sum(), pay: owned ? toPay() : null }
   const off = (v, goal) => Math.abs(v - goal) / goal > TOLERANCE
   if (off(t.kcal, target.kcal)) warnings.push(`열량이 목표(${Math.round(target.kcal)}kcal)와 10% 넘게 달라요: ${Math.round(t.kcal)}kcal. 양을 고치거나 간식을 더하세요.`)
   if (off(t.protein, target.protein)) warnings.push(`단백질이 목표(${Math.round(target.protein)}g)와 10% 넘게 달라요: ${Math.round(t.protein)}g.`)
-  if (budget && t.cost > budget) warnings.push(`예산(하루 ${budget.toLocaleString('ko-KR')}원) 안에 맞추지 못했어요: ${t.cost.toLocaleString('ko-KR')}원. 더 싼 식품을 내 식품에 더하면 바꿀 수 있어요.`)
+  if (budget !== null && toPay() > budget) warnings.push(`예산(하루 ${budget.toLocaleString('ko-KR')}원) 안에 맞추지 못했어요: ${owned ? '새로 살 금액 ' : ''}${toPay().toLocaleString('ko-KR')}원. 더 싼 식품을 내 식품에 더하면 바꿀 수 있어요.`)
   if (t.costUnknown) warnings.push(`가격을 모르는 식품 ${t.costUnknown}개는 비용에서 빠졌어요(재고에 금액을 넣으면 계산돼요).`)
   const reasons = []
   const soonUsed = draft.flatMap(m => m.items).filter(it => it.c.soon !== null)

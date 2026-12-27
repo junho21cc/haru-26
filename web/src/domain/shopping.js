@@ -21,7 +21,7 @@ export function datesOf(from, to) {
   return Array.from({ length: n + 1 }, (_, i) => addDays(from, i))
 }
 
-/** 기간의 필요량 { 식품 키: { need(기준 단위), unknown 환산 못 한 음식 수, days 들어간 날 수 } } */
+/** 기간의 필요량 { 식품 키: { need(기준 단위), unknown 환산 못 한 음식 수, days 들어간 날 수, byDay { 날짜: 양 } } } */
 export function needs(items, from, to) {
   const out = {}, ids = slots(items, { all: true }).map(s => s.id)
   for (const d of datesOf(from, to)) {
@@ -32,9 +32,10 @@ export function needs(items, from, to) {
       for (const e of planned(diet, d, id)) {
         const f = e.src && items[e.src]
         if (!f || f.deleted) continue
-        const g = (out[e.src] ??= { need: 0, unknown: 0, days: 0 })
+        const g = (out[e.src] ??= { need: 0, unknown: 0, days: 0, byDay: {} })
         const v = toBasis(f, e.amount, e.unit)
-        if (v === null) g.unknown++; else g.need = round(g.need + v)
+        if (v === null) g.unknown++
+        else { g.need = round(g.need + v); g.byDay[d] = round((g.byDay[d] || 0) + v) }
         if (!seen.has(e.src)) { seen.add(e.src); g.days++ }
       }
     }
@@ -42,10 +43,11 @@ export function needs(items, from, to) {
   return out
 }
 
-/** 보유량(기준 단위). 그 기간 시작 전에 소비기한이 지나는 묶음은 뺍니다. { have, skipped 단위를 못 바꾼 묶음 수 } */
+/** 보유량(기준 단위). 그 기간 시작 전에 소비기한이 지나는 묶음은 뺍니다. { have, skipped 단위를 못 바꾼 묶음 수, lots: [{ left, expires }] } */
 export function holdings(items, food, foodKey, from, today) {
   const moves = {}
   for (const [k, m] of Object.entries(items)) if (k.startsWith('move:') && m && !m.deleted && m.batch) (moves[m.batch] ??= []).push(m)
+  const lots = []
   let have = 0, skipped = 0
   for (const [k, b] of Object.entries(items)) {
     if (!k.startsWith('batch:') || !b || b.deleted || b.food !== foodKey) continue
@@ -53,9 +55,30 @@ export function holdings(items, food, foodKey, from, today) {
     const left = batchState(b, moves[k] || [], today).left
     if (!(left > 0)) continue
     const v = toBasis(food, left, b.unit)
-    if (v === null) skipped++; else have += v
+    if (v === null) skipped++
+    else { have += v; lots.push({ left: v, expires: b.expires || null }) }
   }
-  return { have: round(have), skipped }
+  return { have: round(have), skipped, lots }
+}
+
+/**
+ * 날짜순으로 재고를 먹어 봅니다. 소비기한이 빠른 묶음부터, 기한 당일까지만 씁니다(새로 살 것의 기한은 모르므로 보지 않음).
+ * 결과 { short 모자란 양, lost 기한 안에 다 못 먹는 양 }. 날짜별 계획은 바꾸지 않습니다.
+ */
+export function simulate(lots, byDay, to) {
+  const rest = lots.map(l => ({ ...l })).sort((a, b) => (a.expires || '9999').localeCompare(b.expires || '9999'))
+  let short = 0
+  for (const d of Object.keys(byDay).sort()) {
+    let want = byDay[d]
+    for (const l of rest) {
+      if (!(want > 0)) break
+      if (l.expires && l.expires < d) continue
+      const use = Math.min(l.left, want)
+      l.left = round(l.left - use); want = round(want - use)
+    }
+    short += want
+  }
+  return { short: round(short), lost: round(rest.reduce((s, l) => s + (l.expires && l.expires < to ? l.left : 0), 0)) }
 }
 
 /** 최근에 산 묶음 → 포장 { size, unit, price, store, bought } (모르면 null) */
@@ -71,21 +94,21 @@ export function lastPack(items, foodKey) {
 }
 
 /**
- * 장보기 초안. 결과 [{ food, name, basisUnit, need, have, short, skipped, unknown, pack, packs, expected }]
- * 부족한 식품만(필요 − 보유 > 0). 포장을 알면 packs = 올림(부족 ÷ 포장 크기), expected = packs × 포장 가격.
+ * 장보기 초안. 결과 [{ food, name, basisUnit, need, have, short, lost, skipped, unknown, pack, packs, expected }]
+ * 부족한 식품만(날짜별로 기한 안의 재고를 먹고도 모자란 양 > 0). lost는 재고 중 기한 안에 다 못 먹는 양. 포장을 알면 packs = 올림(부족 ÷ 포장 크기), expected = packs × 포장 가격.
  */
 export function draft(items, from, to, today) {
   const out = []
   for (const [foodKey, n] of Object.entries(needs(items, from, to))) {
     const f = items[foodKey]
     const h = holdings(items, f, foodKey, from, today)
-    const short = round(n.need - h.have)
+    const { short, lost } = simulate(h.lots, n.byDay, to)
     if (!(short > 0) && !n.unknown) continue
     const pack = lastPack(items, foodKey)
     const per = pack ? toBasis(f, pack.size, pack.unit) : null
-    const packs = per ? Math.ceil(round(Math.max(0, short) / per)) : null
+    const packs = per ? Math.ceil(round(short / per)) : null
     out.push({
-      food: foodKey, name: f.name, basisUnit: f.basisUnit, need: n.need, have: h.have, short: Math.max(0, short),
+      food: foodKey, name: f.name, basisUnit: f.basisUnit, need: n.need, have: h.have, short, lost,
       skipped: h.skipped, unknown: n.unknown, pack: per ? pack : null, packs,
       expected: packs !== null && pack.price !== null ? packs * pack.price : null,
     })

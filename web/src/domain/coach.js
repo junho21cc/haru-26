@@ -6,7 +6,8 @@
 // 결과의 sig(조건 서명)가 같으면 거절한 제안을 다시 띄우지 않습니다.
 import { addDays, weekday } from './dates.js'
 import { workout, diet } from './stats.js'
-import { dayStatus, mealState, MEALS } from './log.js'
+import { dayStatus } from './log.js'
+import { plannedSlotsOf, slotState } from './meals.js'
 import { nutrition, foodSpending, stockEconomy, prices, targetOn } from './insights.js'
 import { baseGoal } from './nutrition.js'
 import { num } from './records.js'
@@ -45,10 +46,18 @@ export function weekdayAttendance({ dates, dayOf, days, today }, [from, to]) {
   return out
 }
 
-/** 끼니별 "계획대로" 비율 [{ k, name, plan, past }] */
-export function mealAdherence({ dates, days, today }, [from, to]) {
-  const list = dates.filter(d => d >= from && d <= to && d < today)
-  return MEALS.map(([, , name], k) => ({ k, name, past: list.length, plan: list.filter(d => mealState(days[d] || {}, k) === 'plan').length }))
+/** 끼니별 "계획대로" 비율 [{ k, name, plan, past }]. 그 끼니를 계획한 날만 셉니다. k는 아침·점심·저녁 0~2, 그 밖은 끼니 id */
+export function mealAdherence({ dates, days, today, items = {} }, [from, to]) {
+  const slotsOn = plannedSlotsOf(items), out = new Map()
+  for (const d of dates.filter(d => d >= from && d <= to && d < today)) {
+    for (const { id, name } of slotsOn(d)) {
+      const m = out.get(id) || { k: /^meal[0-2]$/.test(id) ? +id[4] : id, name, past: 0, plan: 0 }
+      m.past++
+      if (slotState(days[d] || {}, id) === 'plan') m.plan++
+      out.set(id, m)
+    }
+  }
+  return [...out.values()]
 }
 
 /**

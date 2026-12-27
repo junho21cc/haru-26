@@ -78,7 +78,7 @@ export const dayOf = d => effective(resolve(S.versions, d)?.day, S.days[d]) || n
 /** 오늘만 바꾸기 전 원래 계획 */
 export const planOf = d => resolve(S.versions, d)?.day || null
 /** 통계·제안 계산에 넘기는 값 */
-export const ctx = () => ({ dates, dayOf, days: S.days, today: S.today })
+export const ctx = () => ({ dates, dayOf, days: S.days, today: S.today, items: S.items })
 
 /** j번째 날의 기록. 없으면 빈 객체(저장하지 않음) */
 export const entry = j => S.days[dates[j]] || {}
