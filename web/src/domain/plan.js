@@ -3,8 +3,8 @@
 // 버전 = { v, at, start, source, name, days }
 //   start부터 그 버전이 적용됩니다. 날짜 d의 계획은 start ≤ d인 가장 새 버전에서 찾습니다.
 //   새 버전은 오늘 이후에만 시작하므로 지난 날짜의 목표는 바뀌지 않습니다.
-// 하루 = { type: 'strength' | 'cardio' | 'rest', title, items: [{ name, sets, reps, kg?, rest? }], cardio: { name, min } | null, legacy? }
-//   kg 계획 무게, rest 세트 사이 휴식(초). 정하지 않으면 키가 없습니다. 종목을 바꾸면 무게는 다른 종목의 값이라 뺍니다.
+// 하루 = { type: 'strength' | 'cardio' | 'rest', title, items: [{ name, sets, reps, kg? | kgs?, rest? }], cardio: { name, min } | null, legacy? }
+//   kg 계획 무게(모든 세트), kgs 세트마다 다른 계획 무게 [1세트, 2세트, …](둘 중 하나만), rest 세트 사이 휴식(초). 정하지 않으면 키가 없습니다. 종목을 바꾸면 무게는 다른 종목의 값이라 뺍니다.
 //   legacy는 기존 26주 계획의 날짜 위치로, 그날의 안내문을 그대로 보여 주는 데 씁니다.
 // 버전의 env는 추천할 때의 운동 환경 사본입니다. 프로필을 고치거나 지워도 그대로 남습니다.
 // 오늘만 바꾼 종목은 계획이 아니라 그날 기록의 swap{j}(종목 순서 j의 새 이름)에 둡니다. effective()가 합쳐 보여 줍니다.
@@ -107,10 +107,35 @@ export const exRows = (day, date) => (day ? day.items.map(i => [date, i.name, St
 export const KG_RANGE = [0.5, 500], REST_RANGE = [10, 600]
 const within = (v, [a, b]) => typeof v === 'number' && v >= a && v <= b
 const validKg = v => within(v, KG_RANGE), validRest = v => within(v, REST_RANGE) && Number.isInteger(v)
+/** 세트마다의 계획 무게 [kg × 세트 수]. 적은 무게가 세트보다 적으면 마지막 무게를 이어 씁니다. 정하지 않았으면 빈 목록 */
+export function weightsOf(i) {
+  const list = i?.kgs?.length ? i.kgs : i?.kg ? [i.kg] : []
+  return list.length ? Array.from({ length: Math.max(1, +i.sets || 1) }, (_, k) => list[Math.min(k, list.length - 1)]) : []
+}
+const weightText = i => { const w = weightsOf(i); return w.length ? (new Set(w).size > 1 ? w.join('·') : w[0]) + 'kg' : '' }
+
+/** 무게 칸의 글자 → { kg } 하나 또는 { kgs } 세트별(쉼표·빗금·빈칸으로 나눔). 숫자가 아닌 것이 섞이면 적은 그대로 kg에 두어 checkDraft가 알립니다. */
+export function parseWeights(text) {
+  const parts = String(text ?? '').split(/[\s,/·]+/).filter(Boolean)
+  if (!parts.length) return {}
+  const list = parts.map(Number)
+  if (list.some(n => !Number.isFinite(n))) return { kg: String(text).trim() }
+  return list.length > 1 ? { kgs: list } : { kg: list[0] }
+}
+export const weightInput = i => (i?.kgs ? i.kgs.join(', ') : String(i?.kg ?? ''))
+
+/** 날짜별 계획에 넣을 무게. 그날 세트 수만큼만 남기고, 모두 같으면 하나로 적습니다. */
+function planWeights(i, sets) {
+  if (!i.kgs) return validKg(i.kg) ? { kg: i.kg } : {}
+  if (!i.kgs.length || !i.kgs.every(validKg)) return {}
+  const w = weightsOf({ kgs: i.kgs, sets })
+  return new Set(w).size > 1 ? { kgs: w } : { kg: w[0] }
+}
+
 /** 계획 무게와 휴식 안내 [' 40kg', ' 휴식 120초']처럼 정한 것만 */
-export const itemExtra = i => [i?.kg ? `${i.kg}kg` : '', i?.rest ? `휴식 ${i.rest}초` : ''].filter(Boolean)
+export const itemExtra = i => [weightText(i), i?.rest ? `휴식 ${i.rest}초` : ''].filter(Boolean)
 /** 다른 종목으로 바꾼 칸. 무게는 종목마다 달라서 뺍니다. */
-const renamed = ({ kg, ...it }, name) => ({ ...it, name, reps: byName(name)?.reps || it.reps })
+const renamed = ({ kg, kgs, ...it }, name) => ({ ...it, name, reps: byName(name)?.reps || it.reps })
 
 /** 예상 시간(분): 준비 8 + Σ세트 × (반복 10회 × 4초 + 휴식(정하지 않으면 120초)) + 종목 전환 2 + 유산소 + 정리 5 */
 export function estimate(day) {
@@ -130,7 +155,7 @@ export function setsFor(week, level, main = true) {
 /**
  * 초안 = { name, start, weeks, end?, level, progression, pattern: [월~일 7칸] }
  * end(종료일)를 직접 정하면 weeks 대신 그날까지 만듭니다.
- * 칸 = { type, title, items: [{ name, sets?, reps, kg?, rest? }], cardio: { name, min, max? } | null, maxSets? }
+ * 칸 = { type, title, items: [{ name, sets?, reps, kg? | kgs?, rest? }], cardio: { name, min, max? } | null, maxSets? }
  * progression이면 세트는 주차표를 따르고, 유산소는 주마다 step분(최대 10%)씩 늘립니다. 아니면 칸의 값을 그대로 씁니다.
  */
 export function expand(draft) {
@@ -139,9 +164,10 @@ export function expand(draft) {
     const date = addDays(draft.start, k), week = Math.floor(k / 7)
     const slot = draft.pattern[weekday(date)]
     if (!slot || slot.type === 'rest') { days.push({ type: 'rest', title: '휴식', items: [], cardio: null }); continue }
-    const items = slot.items.map(i => ({ name: i.name, reps: i.reps || byName(i.name)?.reps || '8~12회',
-      sets: draft.progression ? Math.min(slot.maxSets || 3, setsFor(week, draft.level, !byName(i.name)?.small)) : Math.max(1, +i.sets || 1),
-      ...(validKg(i.kg) ? { kg: i.kg } : {}), ...(validRest(i.rest) ? { rest: i.rest } : {}) }))
+    const items = slot.items.map(i => {
+      const sets = draft.progression ? Math.min(slot.maxSets || 3, setsFor(week, draft.level, !byName(i.name)?.small)) : Math.max(1, +i.sets || 1)
+      return { name: i.name, reps: i.reps || byName(i.name)?.reps || '8~12회', sets, ...planWeights(i, sets), ...(validRest(i.rest) ? { rest: i.rest } : {}) }
+    })
     let cardio = null
     if (slot.cardio) {
       const c = slot.cardio, grow = draft.progression ? growCardio(c.min, week, c.max) : c.min
@@ -181,7 +207,9 @@ export function checkDraft(draft, today, records = {}) {
   } else if (!Number.isInteger(+draft.weeks) || draft.weeks < 1 || draft.weeks > MAX_WEEKS) errors.push('기간은 1~52주로 정해 주세요.')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.start || '') || draft.start < today) errors.push('시작일은 오늘 이후로 정해 주세요.')
   const items = (draft.pattern || []).flatMap(s => (s && s.type !== 'rest' ? s.items : []))
-  if (items.some(i => i.kg !== undefined && !validKg(i.kg))) errors.push('무게는 0.5~500kg으로 적거나 비워 주세요.')
+  if (items.some(i => (i.kg !== undefined && !validKg(i.kg)) || i.kgs?.some(w => !validKg(w)))) errors.push('무게는 0.5~500kg으로 적거나 비워 주세요. 세트마다 다르면 20, 25, 30처럼 쉼표로 나눠요.')
+  const most = i => (draft.progression ? 3 : Math.max(1, +i.sets || 1))
+  for (const i of items) if (i.kgs?.length > most(i)) errors.push(`${i.name}: 세트별 무게가 ${i.kgs.length}개인데 세트는 ${draft.progression ? '최대 ' : ''}${most(i)}개예요. 개수를 맞춰 주세요.`)
   if (items.some(i => i.rest !== undefined && !validRest(i.rest))) errors.push('휴식은 10~600초로 적거나 비워 주세요.')
   if (!draft.pattern?.some(s => s && s.type !== 'rest')) errors.push('운동하는 요일을 하루 이상 정해 주세요.')
   if (!draft.pattern?.some(s => !s || s.type === 'rest')) errors.push('주 1일 이상 쉬는 날을 두세요.')

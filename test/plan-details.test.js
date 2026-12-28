@@ -1,7 +1,7 @@
 // 종목별 무게·휴식, 종료일 직접 지정(PLN-06, PLN-11), 부위별 운동량(STA-05)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { expand, checkDraft, draftLength, draftEnd, syncEnd, applyEdits, effective, estimate, diff, planVersion, versionsOf, itemExtra } from '../web/src/domain/plan.js'
+import { expand, checkDraft, draftLength, draftEnd, syncEnd, parseWeights, weightInput, weightsOf, applyEdits, effective, estimate, diff, planVersion, versionsOf, itemExtra } from '../web/src/domain/plan.js'
 import { muscles } from '../web/src/domain/stats.js'
 import { planKey } from '../web/src/domain/reco-log.js'
 
@@ -17,6 +17,30 @@ test('무게와 휴식은 정한 것만 계획에 들어가고, 범위를 벗어
   for (const bad of [{ kg: 0 }, { kg: -5 }, { kg: 501 }, { rest: 5 }, { rest: 601 }, { rest: 60.5 }]) assert.equal(checkDraft(draft({}, bad), today).length, 1, JSON.stringify(bad))
   assert.deepEqual(itemExtra({ kg: 40, rest: 60 }), ['40kg', '휴식 60초'])
   assert.deepEqual(itemExtra({}), [])
+})
+
+test('세트별 무게: 적는 방법, 세트 수에 맞추기, 잘못된 값', () => {
+  for (const t of ['20, 25, 30', '20/25/30', '20 25 30', '20,25,30,']) assert.deepEqual(parseWeights(t), { kgs: [20, 25, 30] }, t)
+  assert.deepEqual([parseWeights('42.5'), parseWeights(' '), parseWeights('20, 이십')], [{ kg: 42.5 }, {}, { kg: '20, 이십' }])
+  assert.deepEqual([weightInput({ kgs: [20, 25] }), weightInput({ kg: 40 }), weightInput({})], ['20, 25', '40', ''])
+  const item = o => expand(draft({}, o))[0].items[0]
+  assert.deepEqual(item({ kgs: [20, 25, 30] }).kgs, [20, 25, 30])
+  assert.deepEqual(item({ kgs: [20, 25] }).kgs, [20, 25, 25], '모자라면 마지막 무게')
+  assert.deepEqual([item({ kgs: [20, 25], sets: 1 }).kg, item({ kgs: [20, 25], sets: 1 }).kgs], [20, undefined])
+  assert.deepEqual(itemExtra(item({ kgs: [20, 25, 30] })), ['20·25·30kg'])
+  assert.deepEqual(checkDraft(draft({}, { kgs: [20, 25, 30] }), today), [])
+  for (const bad of [{ kgs: [20, 0] }, { kgs: [20, 501] }, { kg: '20, 이십' }, { kgs: [1, 2, 3, 4] }]) assert.equal(checkDraft(draft({}, bad), today).length, 1, JSON.stringify(bad))
+  assert.equal(checkDraft(draft({ progression: true }, { kgs: [20, 25, 30], sets: 1 }), today).length, 0, '주차별 세트는 최대 3')
+  const grow = expand(draft({ progression: true, weeks: 7 }, { kgs: [20, 25, 30] })).filter(d => d.items.length).map(d => weightsOf(d.items[0]))
+  assert.deepEqual([grow[0], grow[1], grow[6]], [[20], [20, 25], [20, 25, 30]])
+})
+
+test('세트별 무게: 세트를 줄인 날은 앞의 무게만, 종목을 바꾸면 빠지고, 계획 비교에 보인다', () => {
+  const v = planVersion(versionsOf(), draft({}, { kgs: [20, 25, 30] }), today, 'manual')
+  assert.deepEqual(weightsOf(effective(v.days[0], { sets0: '2' }).items[0]), [20, 25])
+  assert.deepEqual(weightsOf(effective(v.days[0], { swap0: '벽 푸시업' }).items[0]), [])
+  assert.equal(diff([...versionsOf(), v], planVersion([...versionsOf(), v], draft({}, { kgs: [20, 25, 35] }), today, 'manual')).length, 4)
+  assert.notEqual(planKey(draft({}, { kgs: [20, 25, 30] })), planKey(draft()))
 })
 
 test('휴식 시간이 예상 시간에 들어가고, 무게만 바꿔도 바뀐 날로 보인다', () => {

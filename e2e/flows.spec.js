@@ -86,6 +86,9 @@ test('한 번 연 뒤에는 오프라인에서도 열리고 기록할 수 있다
   let state = await cached()
   const blocked = () => state.keys.some(k => k.startsWith('adguard'))
   for (let i = 0; i < 30 && !(state.controlled && state.files > 50) && !(i >= 8 && blocked()); i++) { await page.waitForTimeout(1000); state = await cached() }
+  // AdGuard는 앱 파일을 보관한 뒤 몇 초 늦게 지우기도 해서, 잠시 뒤 상태로 판단합니다.
+  await page.waitForTimeout(3000)
+  state = await cached()
   // 광고 차단 프로그램(AdGuard)이 서비스 워커를 가로채는 PC에서는 보관이 되지 않아 확인할 수 없습니다. CI에는 없습니다.
   test.skip(blocked(), 'AdGuard가 서비스 워커를 가로채는 환경이라 오프라인을 확인할 수 없어요')
   expect(state.files, '앱 파일 보관').toBeGreaterThan(50)

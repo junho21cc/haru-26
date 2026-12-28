@@ -4,7 +4,7 @@ import { lastSets } from '../domain/records.js'
 import { byName, AREAS, missingGear, muscleText, variantsFor } from '../domain/exercises.js'
 import { substitutes, conditions } from '../domain/recommend.js'
 import { profilesOf, equipName, envFor, usableGear, maxKgFor } from '../domain/equipment.js'
-import { itemHasRecord, itemExtra, MAX_UNTIL_DAYS } from '../domain/plan.js'
+import { itemHasRecord, itemExtra, weightsOf, MAX_UNTIL_DAYS } from '../domain/plan.js'
 import { addDays } from '../domain/dates.js'
 import { setCount, suggestStatus, STATUS, MAX_SETS } from '../domain/log.js'
 import { suggest, sessions } from '../domain/progress.js'
@@ -106,11 +106,12 @@ function exercise([, n, s, reps], j, sug) {
   const meta = byName(n), sets = Math.max(1, +s), it = S.day?.items[j]
   const canSwap = !future() && dates[S.i] === S.today && !itemHasRecord(S.d, j) && meta
   const swapBtn = canSwap && S.subst?.j !== j ? `<button class="soft small" data-action="sub-open" data-j="${j}">대체 운동 찾기</button>` : ''
-  const rows = range(0, sets).map(k => `<div class="grid setrow">${field('w' + j + k, (k + 1) + '세트 kg')}${field('r' + j + k, '반복')}${check('c' + j + k, '완료')}</div>`).join('')
+  const goal = weightsOf(it)
+  const rows = range(0, sets).map(k => `<div class="grid setrow">${field('w' + j + k, (k + 1) + '세트 ' + (goal[k] ? `목표 ${goal[k]}kg` : 'kg'))}${field('r' + j + k, '반복')}${check('c' + j + k, '완료')}</div>`).join('')
   const pain = S.d['pain' + j] ? `<p class="muted">이 종목은 멈추거나 ${meta ? '<b>' + esc(meta.guide[6]) + '</b>(으)로 바꿔 보세요' : '편한 동작으로 바꿔 보세요'}. 통증이 계속되면 전문가와 상담하세요.</p>` : ''
   const card = sug ? `<div class="card warn suggest"><b>제안</b><p>${esc(sug.text)}</p><div class=grid><button class=primary data-action="progress" data-name="${esc(n)}" data-decision="apply">적용</button><button class=soft data-action="progress" data-name="${esc(n)}" data-decision="keep">유지</button></div></div>` : ''
   const muscles = muscleText(meta)
-  return `<div class=card><b>${j + 1}. ${esc(n)}</b><p>${[`${sets}세트`, esc(reps), ...itemExtra(it)].join(' · ')}</p>${muscles ? `<p class=sub>${esc(muscles)}</p>` : ''}${variantLine(meta)}${swapLine(j, it)}${applied(n)}${prev(n)}${card}${swapBtn}${subPanel(j, n)}${future() ? '' : `<button class="soft small" data-action="fill-last" data-j="${j}">지난 세트 값 넣기</button>${rows}${check('pain' + j, '이 종목에서 통증이 있어요')}${pain}`}${meta ? '<details><summary>자세 · 대체 동작</summary>' + guide(meta.guide) + '</details>' : ''}</div>`
+  return `<div class=card><b>${j + 1}. ${esc(n)}</b><p>${[`${sets}세트`, esc(reps), ...itemExtra(it)].join(' · ')}</p>${muscles ? `<p class=sub>${esc(muscles)}</p>` : ''}${variantLine(meta)}${swapLine(j, it)}${applied(n)}${prev(n)}${card}${swapBtn}${subPanel(j, n)}${future() ? '' : `<button class="soft small" data-action="fill-last" data-j="${j}">지난 세트 값 넣기</button>${goal.length ? ` <button class="soft small" data-action="fill-plan" data-j="${j}">계획 무게 넣기</button>` : ''}${rows}${check('pain' + j, '이 종목에서 통증이 있어요')}${pain}`}${meta ? '<details><summary>자세 · 대체 동작</summary>' + guide(meta.guide) + '</details>' : ''}</div>`
 }
 
 export function count() {
