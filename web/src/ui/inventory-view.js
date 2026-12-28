@@ -2,8 +2,8 @@
 import { S } from '../state.js'
 import { esc } from './html.js'
 import { MOVE_KINDS, byFood } from '../domain/inventory.js'
-import { BASIS_UNITS } from '../domain/food.js'
-import { locs, batches, linkable } from '../actions/inventory.js'
+import { BASIS_UNITS, unitsFor } from '../domain/food.js'
+import { locs, batches, linkable, mins } from '../actions/inventory.js'
 import { myFoods } from '../actions/food.js'
 
 const won = v => Math.round(v).toLocaleString('ko-KR') + '원'
@@ -42,6 +42,18 @@ ${lines.length ? `<label class=field>가계부 거래와 연결 · 선택${sel('
 <button class="primary wide" data-action="inv-add">넣기</button></details>`
 }
 
+/** 최소 수량: 정한 식품과 지금 재고, 정하기 칸 */
+function minCard() {
+  const list = mins(), foods = myFoods(), f = foods.find(x => x.key === S.invMin)
+  if (!foods.length) return ''
+  const rows = list.map(m => `<div class="line row"><span class=grow><b>${esc(m.name)}</b><br><small${m.low === false ? '' : ' class=warn-text'}>${m.low === null ? '식품의 단위가 바뀌어 비교할 수 없어요. 다시 정해 주세요' : `지금 ${q(m.have)}${u(m.unit)} · 최소 ${q(m.minQty)}${u(m.unit)}${m.low ? ' · 부족' : ''}`}${m.skipped ? ` · 단위가 달라 못 센 묶음 ${m.skipped}개` : ''}</small></span><button class="soft small" data-action="inv-min-edit" data-key="${esc(m.key)}" aria-label="${esc(m.name)} 최소 수량 고치기">고치기</button></div>`).join('')
+  const units = f ? unitsFor(f) : []
+  return `<details id=inv-mins ${S.invMin !== null || list.some(m => m.low !== false) ? 'open' : ''}><summary>최소 수량</summary>${rows || '<p class=sub>늘 갖춰 두고 싶은 식품에 최소 수량을 정하면, 부족할 때 홈에서 알려 주고 장보기 목록에 넣어요.</p>'}
+<label class=field>식품<select data-action="inv-min-food"><option value="">고르기</option>${foods.map(x => `<option value="${esc(x.key)}" ${x.key === S.invMin ? 'selected' : ''}>${esc(x.name + (x.brand ? ' · ' + x.brand : ''))}</option>`).join('')}</select></label>
+${f ? `<div class=grid><label class=field>최소 수량<input id=inv-min-qty type=number min=0 step=any inputmode=decimal value="${esc(f.minQty ?? '')}" placeholder="비우면 지움"></label><label class=field>단위${sel('id=inv-min-unit', units.map(x => [x, x]), units.includes(f.minUnit) ? f.minUnit : Object.keys(f.units || {})[0] || units[0])}</label></div><button class="soft wide" data-action="inv-min-save">최소 수량 저장</button>` : ''}
+<small>내 식품과 연결한 재고만 세고, 소비기한이 지난 것은 빼요.</small></details>`
+}
+
 /** 식단 탭 아래 재고 카드 */
 export function inventory() {
   const places = locs(), list = batches()
@@ -53,6 +65,7 @@ export function inventory() {
   return `<h2>식재료 재고</h2><div class=card id=inventory>${list.length ? `<p class=sub>${list.length}개 묶음 · 남은 가치 ${won(total)}${unknown ? ' (금액 모르는 묶음 제외)' : ''}${soon ? ` · <b class=warn-text>소비기한 임박·지남 ${soon}개</b>` : ''}${check ? ` · <b class=warn-text>재고 확인 필요 ${check}개</b>` : ''}</p>` : '<p class=sub>아직 재고가 없어요. 장을 보면 아래에서 넣으세요.</p>'}
 ${groups.map(g => `<p><b>${esc(g.l.name)}</b></p>${g.items.map(b => batchRow(b, places)).join('')}`).join('')}${orphan.length ? `<p><b>장소 없음</b></p>${orphan.map(b => batchRow(b, places)).join('')}` : ''}
 ${foods.length ? `<details><summary>식품별 합계</summary>${foods.map(f => `<div class="line row"><span class=grow>${esc(f.name)} <small>${f.batches}묶음</small></span><b>${q(f.left)}${u(f.unit)}</b></div>`).join('')}</details>` : ''}
+${minCard()}
 ${addForm(places)}
 <details><summary>보관 장소</summary>${places.filter(l => !l.hidden).map(l => `<label class=field>이름<input data-loc="${esc(l.key)}" maxlength=20 value="${esc(l.name)}"></label>`).join('')}<div class=grid><label class=field>새 장소<input id=loc-name maxlength=20 placeholder="예: 김치냉장고"></label></div><button class="soft wide" data-action="loc-add">장소 더하기</button></details>
 <small>남은 양은 산 양에서 기록한 변동을 빼서 계산해요. 먹은 음식과의 자동 연결은 다음 단계(6-5)예요.</small></div>`

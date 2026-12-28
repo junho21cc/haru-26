@@ -1,0 +1,63 @@
+// 최소 수량 → 홈 알림 → 장보기 목록
+import { test, expect } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
+
+const at = d => new Date(`${d}T09:00:00+09:00`)
+
+test('최소 수량을 정하면 부족할 때 홈에 보이고 장보기 목록에 들어간다', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('dialog', d => d.accept())
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.clock.setFixedTime(at('2027-01-05'))
+  await page.goto('/')
+  await page.getByRole('button', { name: /회원가입/ }).click()
+  await page.locator('#auth-id').fill('e2e_' + randomBytes(4).toString('hex'))
+  const pw = 'Pw-' + randomBytes(9).toString('base64url')
+  await page.locator('#auth-pw').fill(pw)
+  await page.locator('#auth-pw2').fill(pw)
+  await page.locator('#auth-code').fill('dev-invite-code')
+  await page.locator('#consent-health').check()
+  await page.locator('#consent-overseas').check()
+  await page.getByRole('button', { name: '가입하고 시작' }).click()
+  const nav = page.locator('nav'), fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+
+
+  await nav.getByRole('button', { name: '식단' }).click()
+  await page.getByRole('button', { name: '새 식품' }).click()
+  await page.locator('#fe-name').fill('두유')
+  await page.locator('#fe-kcal').fill('60')
+  await page.getByRole('button', { name: '저장', exact: true }).first().click()
+  const box = page.locator('#inv-mins')
+  await box.getByText('최소 수량', { exact: true }).first().click()
+  await page.locator('[data-action=inv-min-food]').selectOption({ label: '두유' })
+  await page.locator('#inv-min-qty').fill('500')
+  await page.locator('#inv-min-unit').selectOption('g')
+  await page.getByRole('button', { name: '최소 수량 저장' }).click()
+  await expect(box).toContainText('지금 0g · 최소 500g · 부족')
+  await box.scrollIntoViewIfNeeded()
+  await fits()
+  await test.info().attach('min-stock', { body: await page.screenshot(), contentType: 'image/png' })
+  await nav.getByRole('button', { name: '홈' }).click()
+  const note = page.getByText('부족한 식재료: 두유')
+  await expect(note).toBeVisible()
+  await note.scrollIntoViewIfNeeded()
+  await fits()
+  await test.info().attach('min-home', { body: await page.screenshot(), contentType: 'image/png' })
+  await nav.getByRole('button', { name: '지출' }).click()
+  await page.getByRole('button', { name: '장보기 목록 만들기' }).click()
+  const row = page.locator('.shop .line', { hasText: '두유' })
+  await expect(row).toContainText('남겨 둘 최소 500g · 있음 0g · 모자람 500g')
+  await row.scrollIntoViewIfNeeded()
+  await fits()
+  await test.info().attach('min-shop', { body: await page.screenshot(), contentType: 'image/png' })
+
+  // 비우면 지워지고 알림도 사라집니다.
+  await nav.getByRole('button', { name: '식단' }).click()
+  await page.getByRole('button', { name: '두유 최소 수량 고치기' }).click()
+  await page.locator('#inv-min-qty').fill('')
+  await page.getByRole('button', { name: '최소 수량 저장' }).click()
+  await nav.getByRole('button', { name: '홈' }).click()
+  await expect(note).toHaveCount(0)
+  expect(errors).toEqual([])
+})

@@ -16,11 +16,11 @@ export function makeList(from, to) {
   const problems = rangeProblems(from, to)
   if (problems.length) { ctx.toast(problems[0]); return null }
   const rows = draft(S.items, from, to, S.today).slice(0, MAX_ITEMS)
-  if (!rows.length) { ctx.toast('이 기간 내 식단에 모자란 식재료가 없어요. 직접 목록을 만들어 더할 수도 있어요.'); return makeEmpty(from, to) }
+  if (!rows.length) { ctx.toast('이 기간에 모자란 식재료가 없어요. 직접 목록을 만들어 더할 수도 있어요.'); return makeEmpty(from, to) }
   const key = Items.add('shopList', { name: `${+from.slice(5, 7)}/${+from.slice(8)}~${+to.slice(5, 7)}/${+to.slice(8)}`, from, to, status: 'draft' })
   if (!key) return null
   rows.forEach((r, n) => Items.add('shopItem', clean({
-    list: key, sort: n, food: r.food, name: r.name, basisUnit: r.basisUnit, need: r.need, have: r.have, short: r.short, lost: r.lost || null, unknown: r.unknown || null,
+    list: key, sort: n, food: r.food, name: r.name, basisUnit: r.basisUnit, need: r.need, have: r.have, short: r.short, lost: r.lost || null, keep: r.keep || null, unknown: r.unknown || null,
     unit: r.pack?.unit, size: r.pack?.size, price: r.pack?.price, store: r.pack?.store, packs: r.packs ?? 1, checked: false,
   })))
   ctx.toast(`장보기 ${rows.length}개를 만들었어요. 개수를 확인하세요.`)

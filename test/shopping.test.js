@@ -1,7 +1,7 @@
 // 자동 장보기 (domain/shopping.js). 식품·금액은 테스트용 가상 값입니다.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { datesOf, needs, holdings, lastPack, draft, rangeProblems, itemExpected, listTotal, checkout } from '../web/src/domain/shopping.js'
+import { datesOf, needs, holdings, lastPack, minStocks, draft, rangeProblems, itemExpected, listTotal, checkout } from '../web/src/domain/shopping.js'
 import { txnProblems, categories, accounts } from '../web/src/domain/ledger.js'
 
 const RICE = { name: '즉석밥', basis: 210, basisUnit: 'g', kcal: 315, units: { 개: 210 } }
@@ -38,6 +38,29 @@ test('보유량: 단위 환산, 기간 시작 전에 소비기한 지나는 묶�
   }
   const h = holdings(items, RICE, 'food:rice', '2027-01-04', '2027-01-04')
   assert.deepEqual([h.have, h.skipped], [420, 1])
+})
+
+test('최소 수량: 지금 재고와 비교하고, 다 쓴 식품·지난 묶음·단위를 구분한다', () => {
+  const T = '2027-01-04', of = (food, more = {}) => minStocks({ 'food:rice': { ...RICE, ...food }, ...more }, T)
+  const bag = (qty, o) => ({ food: 'food:rice', unit: '개', qty, bought: '2027-01-01', ...o })
+  assert.deepEqual(of({}), [], '정하지 않으면 없음')
+  assert.deepEqual(of({ minQty: 5, minUnit: '개' })[0], { key: 'food:rice', name: '즉석밥', minQty: 5, unit: '개', have: 0, low: true, skipped: 0 })
+  const five = { minQty: 5, minUnit: '개' }
+  assert.deepEqual([of(five, { 'batch:a': bag(5) })[0].low, of(five, { 'batch:a': bag(4) })[0].low], [false, true], '같으면 부족 아님')
+  assert.equal(of(five, { 'batch:a': bag(9, { expires: '2027-01-03' }) })[0].have, 0, '소비기한 지남')
+  assert.equal(of({ minQty: 1, minUnit: 'kg' }, { 'batch:a': bag(4) })[0].have, 0.84)
+  assert.deepEqual([of({ minQty: 1, minUnit: '봉지' })[0].low, of({ ...five, deleted: true }).length], [null, 0])
+})
+
+test('장보기는 기간이 끝난 뒤에도 최소 수량이 남게 더하고, 식단에 없는 식품도 넣는다', () => {
+  const min = { minQty: 3, minUnit: '개' }, pack = (qty, o) => ({ food: 'food:rice', unit: '개', qty, cost: 1000 * qty, bought: '2027-01-01', ...o })
+  const run = items => draft(items, '2027-01-04', '2027-01-05', '2027-01-04').filter(r => r.food === 'food:rice').map(r => [r.need / 210, r.short / 210, r.keep / 210, r.packs])
+  const diet = (qty, o, f = min) => run({ ...base(), 'food:rice': { ...RICE, ...f }, 'batch:a': pack(qty, o) })
+  assert.deepEqual(diet(4), [[3, 2, 3, 1]], '3개 먹고 1개 남음 → 2개 더')
+  assert.deepEqual(diet(6), [], '3개 먹어도 3개 남음')
+  assert.deepEqual(diet(6, { expires: '2027-01-04' }), [[3, 5, 3, 1]], '남는 것이 기한이 지나면 세지 않음')
+  assert.deepEqual(diet(2, {}, {}), [[3, 1, 0, 1]], '정하지 않으면 예전과 같음')
+  assert.deepEqual(run({ 'food:rice': { ...RICE, ...min }, 'batch:a': pack(1) }), [[0, 2, 3, 2]], '식단이 없어도')
 })
 
 test('기간 도중 끝나는 재고는 소비기한 당일까지만 쓴다', () => {

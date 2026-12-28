@@ -26,6 +26,7 @@ export const S = {
   foodEdit: null,  // 고치는 식품 키 또는 'new'
   foodManage: false,
   foodDraft: null,   // 새 식품 편집 칸에 미리 채울 값(공공 DB 결과)
+  invMin: null,      // 최소 수량을 정하는 식품 키('' 고르기 전, null 닫힘)
   invAdd: false,     // 재고 넣기 칸 열림
   foodSlot: '',      // 먹은 음식을 넣을 끼니 id('' = 정하지 않음)
   dietDay: null,     // 내 식단 편집 요일 0(월)~6(일), null이면 보는 날의 요일
