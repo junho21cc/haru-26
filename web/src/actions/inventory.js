@@ -4,11 +4,15 @@ import { ctx } from './context.js'
 import * as Items from './items.js'
 import { stableId } from '../domain/entities.js'
 import { locations, stock, batchProblems, moveProblems, deltaOf, batchIdFor, linkableLines, MOVE_KINDS } from '../domain/inventory.js'
+import { minStocks } from '../domain/shopping.js'
+import { toBasis } from '../domain/food.js'
 import { txns, cats } from './ledger.js'
 import { addDays } from '../domain/dates.js'
 
 export const locs = () => locations(S.items)
 export const batches = (opts) => stock(S.items, S.today, opts)
+/** 최소 수량을 정한 식품들과 지금 재고 */
+export const mins = () => minStocks(S.items, S.today)
 /** 최근 60일 거래 중 재고로 넣을 수 있는 식비 품목 */
 export const linkable = () => linkableLines(txns(), S.items, cats(), addDays(S.today, -60))
 
@@ -34,6 +38,17 @@ export function addBatch(form) {
   const problems = batchProblems(b, locs())
   if (problems.length) { ctx.toast(problems[0]); return null }
   return line ? Items.add('batch', b, { id: stableId(...batchIdFor(line.txn, line.line).split('.')) }) : Items.add('batch', b)
+}
+
+/** 식품의 최소 수량. 비우거나 0이면 지웁니다. 결과: 바꿨으면 true */
+export function setMin(foodKey, qtyText, unit) {
+  const f = S.items[foodKey], n = numOf(qtyText)
+  if (!foodKey || !f || f.deleted) { ctx.toast('내 식품을 고르세요.'); return false }
+  if (n !== null && !(n >= 0 && n <= 1_000_000)) { ctx.toast('최소 수량을 확인해 주세요.'); return false }
+  if (n && toBasis(f, n, unit) === null) { ctx.toast('이 식품에 쓸 수 없는 단위예요.'); return false }
+  Items.update(foodKey, n ? { minQty: n, minUnit: unit } : { minQty: null, minUnit: null })
+  ctx.toast(n ? '최소 수량을 정했어요.' : '최소 수량을 지웠어요.')
+  return true
 }
 
 /** 변동 하나. amount: 줄어드는 종류는 쓴 양(양수), 재고 맞추기는 센 양 */

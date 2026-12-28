@@ -63,7 +63,7 @@ export function holdings(items, food, foodKey, from, today) {
 
 /**
  * 날짜순으로 재고를 먹어 봅니다. 소비기한이 빠른 묶음부터, 기한 당일까지만 씁니다(새로 살 것의 기한은 모르므로 보지 않음).
- * 결과 { short 모자란 양, lost 기한 안에 다 못 먹는 양 }. 날짜별 계획은 바꾸지 않습니다.
+ * 결과 { short 모자란 양, lost 기한 안에 다 못 먹는 양, left 끝날에 남아 쓸 수 있는 양 }. 날짜별 계획은 바꾸지 않습니다.
  */
 export function simulate(lots, byDay, to) {
   const rest = lots.map(l => ({ ...l })).sort((a, b) => (a.expires || '9999').localeCompare(b.expires || '9999'))
@@ -78,7 +78,24 @@ export function simulate(lots, byDay, to) {
     }
     short += want
   }
-  return { short: round(short), lost: round(rest.reduce((s, l) => s + (l.expires && l.expires < to ? l.left : 0), 0)) }
+  return { short: round(short), lost: round(rest.reduce((s, l) => s + (l.expires && l.expires < to ? l.left : 0), 0)), left: round(rest.reduce((s, l) => s + (l.expires && l.expires < to ? 0 : l.left), 0)) }
+}
+
+/** 식품에 정한 최소 수량(기준 단위). 정하지 않았거나 단위를 못 바꾸면 null */
+export const minOf = food => (food?.minQty > 0 ? toBasis(food, food.minQty, food.minUnit || food.basisUnit) : null)
+
+/**
+ * 최소 수량을 정한 식품의 지금 재고 [{ key, name, minQty, unit, have(최소 수량의 단위로), low, skipped }] 이름 순.
+ * 다 쓴 식품도 나옵니다. 소비기한이 지난 묶음과 내 식품에 연결하지 않은 묶음은 세지 않습니다. 단위를 못 바꾸면 have와 low는 null.
+ */
+export function minStocks(items, today) {
+  const out = []
+  for (const [key, f] of Object.entries(items)) {
+    if (!key.startsWith('food:') || !f || f.deleted || !(f.minQty > 0)) continue
+    const min = minOf(f), h = holdings(items, f, key, today, today)
+    out.push({ key, name: f.name, minQty: f.minQty, unit: f.minUnit || f.basisUnit, have: min ? round(h.have / min * f.minQty) : null, low: min ? h.have < min : null, skipped: h.skipped })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** 최근에 산 묶음 → 포장 { size, unit, price, store, bought } (모르면 null) */
@@ -94,21 +111,24 @@ export function lastPack(items, foodKey) {
 }
 
 /**
- * 장보기 초안. 결과 [{ food, name, basisUnit, need, have, short, lost, skipped, unknown, pack, packs, expected }]
+ * 장보기 초안. 최소 수량을 정한 식품은 기간이 끝난 뒤에도 그만큼 남게 더하고, 식단에 없어도 넣습니다(keep = 최소 수량).
+ * 결과 [{ food, name, basisUnit, need, have, short, lost, keep, skipped, unknown, pack, packs, expected }]
  * 부족한 식품만(날짜별로 기한 안의 재고를 먹고도 모자란 양 > 0). lost는 재고 중 기한 안에 다 못 먹는 양. 포장을 알면 packs = 올림(부족 ÷ 포장 크기), expected = packs × 포장 가격.
  */
 export function draft(items, from, to, today) {
-  const out = []
-  for (const [foodKey, n] of Object.entries(needs(items, from, to))) {
-    const f = items[foodKey]
+  const out = [], all = needs(items, from, to)
+  for (const [key, f] of Object.entries(items)) if (key.startsWith('food:') && f && !f.deleted && minOf(f)) all[key] ??= { need: 0, unknown: 0, days: 0, byDay: {} }
+  for (const [foodKey, n] of Object.entries(all)) {
+    const f = items[foodKey], keep = minOf(f)
     const h = holdings(items, f, foodKey, from, today)
-    const { short, lost } = simulate(h.lots, n.byDay, to)
+    const { short: miss, lost, left } = simulate(h.lots, n.byDay, to)
+    const short = round(miss + Math.max(0, (keep || 0) - left))
     if (!(short > 0) && !n.unknown) continue
     const pack = lastPack(items, foodKey)
     const per = pack ? toBasis(f, pack.size, pack.unit) : null
     const packs = per ? Math.ceil(round(short / per)) : null
     out.push({
-      food: foodKey, name: f.name, basisUnit: f.basisUnit, need: n.need, have: h.have, short, lost,
+      food: foodKey, name: f.name, basisUnit: f.basisUnit, need: n.need, have: h.have, short, lost, keep,
       skipped: h.skipped, unknown: n.unknown, pack: per ? pack : null, packs,
       expected: packs !== null && pack.price !== null ? packs * pack.price : null,
     })

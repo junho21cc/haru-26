@@ -354,6 +354,8 @@ document.addEventListener('click', e => {
     'rc-pay': () => settleRecurring(el, 'paid'),
     'rc-skip': () => settleRecurring(el, 'skipped'),
     'inv-add': () => { const v = id => $('#inv-' + id)?.value ?? ''; if (IA.addBatch({ link: v('link'), food: v('food'), name: v('name'), qty: v('qty'), unit: v('unit'), cost: v('cost'), bought: v('bought'), expires: v('expires'), location: v('loc') })) { S.invAdd = false; toast('재고에 넣었어요.'); renderKeep() } },
+    'inv-min-edit': () => { S.invMin = el.dataset.key; renderKeep(); $('#inv-min-qty')?.focus() },
+    'inv-min-save': () => { if (IA.setMin(S.invMin, $('#inv-min-qty').value, $('#inv-min-unit').value)) { S.invMin = null; renderKeep() } },
     'inv-move': () => { const box = el.closest('[data-batch]'), f = n => box.querySelector(`[data-inv="${n}"]`)?.value ?? ''; if (IA.addMove(box.dataset.batch, f('kind'), f('amount'), f('date'), f('note'))) renderKeep() },
     'inv-open': () => { const box = el.closest('[data-batch]'); IA.openBatch(box.dataset.batch, S.today); renderKeep() },
     'inv-relocate': () => { const box = el.closest('[data-batch]'); IA.relocate(box.dataset.batch, box.querySelector('[data-inv="loc"]').value); renderKeep() },
@@ -458,6 +460,7 @@ document.addEventListener('change', e => {
     case 'period-from': S.custom = { ...S.custom, from: el.value }; render(); break
     case 'period-to': S.custom = { ...S.custom, to: el.value }; render(); break
     case 'cal-replace': if (el.value) addEdit({ op: 'replace', date: S.pick, index: +el.dataset.index, name: el.value, scope: S.scope }); break
+    case 'inv-min-food': S.invMin = el.value; renderKeep(); break
     case 'item-add': if (el.value) editDraft(d => d.pattern[+el.dataset.slot].items.push({ name: el.value })); break
     default: if (el.dataset.dk !== undefined && (el.type === 'checkbox' || el.tagName === 'SELECT')) setDraft(el, true)
   }
