@@ -1,7 +1,7 @@
 // 식재료 재고 화면(식단 탭 아래). 장소별·소비기한 임박순, 쓰기·재고 맞추기·개봉, 이력, 남은 재고 가치.
 import { S } from '../state.js'
 import { esc } from './html.js'
-import { MOVE_KINDS, byFood } from '../domain/inventory.js'
+import { MOVE_KINDS, STOCK_ORDERS, byFood } from '../domain/inventory.js'
 import { BASIS_UNITS, unitsFor } from '../domain/food.js'
 import { locs, batches, linkable, mins } from '../actions/inventory.js'
 import { myFoods } from '../actions/food.js'
@@ -65,8 +65,9 @@ export function inventory() {
   return `<h2>식재료 재고</h2><div class=card id=inventory>${list.length ? `<p class=sub>${list.length}개 묶음 · 남은 가치 ${won(total)}${unknown ? ' (금액 모르는 묶음 제외)' : ''}${soon ? ` · <b class=warn-text>소비기한 임박·지남 ${soon}개</b>` : ''}${check ? ` · <b class=warn-text>재고 확인 필요 ${check}개</b>` : ''}</p>` : '<p class=sub>아직 재고가 없어요. 장을 보면 아래에서 넣으세요.</p>'}
 ${groups.map(g => `<p><b>${esc(g.l.name)}</b></p>${g.items.map(b => batchRow(b, places)).join('')}`).join('')}${orphan.length ? `<p><b>장소 없음</b></p>${orphan.map(b => batchRow(b, places)).join('')}` : ''}
 ${foods.length ? `<details><summary>식품별 합계</summary>${foods.map(f => `<div class="line row"><span class=grow>${esc(f.name)} <small>${f.batches}묶음</small></span><b>${q(f.left)}${u(f.unit)}</b></div>`).join('')}</details>` : ''}
+${list.length ? `<label class=field>먹은 음식을 빼는 순서${sel('data-action="stock-order"', Object.entries(STOCK_ORDERS), S.meta.stockOrder || 'fefo')}</label><small>음식마다 다른 묶음을 고를 수도 있어요. 순서를 바꿔도 이미 뺀 기록은 그대로예요.</small>` : ''}
 ${minCard()}
 ${addForm(places)}
 <details><summary>보관 장소</summary>${places.filter(l => !l.hidden).map(l => `<label class=field>이름<input data-loc="${esc(l.key)}" maxlength=20 value="${esc(l.name)}"></label>`).join('')}<div class=grid><label class=field>새 장소<input id=loc-name maxlength=20 placeholder="예: 김치냉장고"></label></div><button class="soft wide" data-action="loc-add">장소 더하기</button></details>
-<small>남은 양은 산 양에서 기록한 변동을 빼서 계산해요. 먹은 음식과의 자동 연결은 다음 단계(6-5)예요.</small></div>`
+<small>남은 양은 산 양에서 기록한 변동을 빼서 계산해요. 내 식품과 연결한 재고는 음식을 기록하면 자동으로 빠져요.</small></div>`
 }

@@ -18,14 +18,14 @@ const won = v => Math.round(v).toLocaleString('ko-KR') + '원'
 const qty = v => (Math.round(v * 100) / 100).toLocaleString('ko-KR')
 
 /**
- * 기록 하나를 재고와 연결합니다: 새 id를 주고, 그 식품 재고가 있으면 FEFO로 빼는 변동을 정해진 id로 저장합니다.
+ * 기록 하나를 재고와 연결합니다: 새 id를 주고, 그 식품 재고가 있으면 정한 순서(기본 FEFO)나 고른 묶음(pick)에서 빼는 변동을 정해진 id로 저장합니다.
  * 결과: 연결한 기록(재고가 없거나 식품이 아니면 그대로)
  */
-function link(entry, date, v = 1) {
+function link(entry, date, v = 1, pick = '') {
   const e = { ...freshEntry(structuredClone(entry)), id: entry.id || newId() }
   const food = e.src && S.items[e.src]
   if (!food || food.deleted) return e
-  const r = linkEntry(e, food, stock(S.items, date), date, v)
+  const r = linkEntry(e, food, stock(S.items, date), date, v, { mode: S.meta.stockOrder === 'fifo' ? 'fifo' : 'fefo', pick })
   if (!r) return e
   for (const m of r.moves) Items.add('move', m.fields, { id: stableId(...m.id.split('.')) })
   return { ...e, inv: r.inv }
@@ -96,11 +96,16 @@ export function skipStock(n) {
 }
 
 /** 다시 재고에서 빼기(빼지 않기를 취소). 버전을 올려 새 변동 id로 만듭니다. */
-export function useStock(n) {
+export const useStock = n => relink(n)
+
+/** 어느 묶음에서 뺄지 고릅니다. 빈 값이면 정한 순서대로. 먼저 뺀 것은 되돌리고 새로 뺍니다. */
+export const pickBatch = (n, batchKey) => relink(n, batchKey)
+
+function relink(n, pick = '') {
   const list = [...dayFoods()], e = list[n]
   if (!e?.src) return
   unlink(e)
-  const next = link({ ...e, inv: undefined }, dates[S.i], (e.inv?.v || 1) + 1)
+  const next = link({ ...e, inv: undefined }, dates[S.i], (e.inv?.v || 1) + 1, pick)
   next.id = e.id || next.id
   list[n] = next
   ctx.setDay('foods', list)

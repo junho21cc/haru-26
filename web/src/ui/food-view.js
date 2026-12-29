@@ -7,7 +7,7 @@ import { icon, esc, check, field, link } from './html.js'
 import { NUTRIENTS, BASIS_UNITS, totals, searchFoods, unitsFor, looksLikeBarcode, normalizeBarcode, FOOD_CATEGORIES, STORAGE, PREP, dateText } from '../domain/food.js'
 import { myFoods, savedMeals, foodByCode } from '../actions/food.js'
 import { inventory } from './inventory-view.js'
-import { intakeCost } from '../domain/inventory.js'
+import { intakeCost, pickable, stock } from '../domain/inventory.js'
 import { ALLERGENS } from '../domain/life.js'
 import { daySlots, slotState, planned, plannedSum, nextDiet } from '../domain/meals.js'
 import { weekday } from '../domain/dates.js'
@@ -143,7 +143,18 @@ function stockLine(f, n) {
   if (inv.why === 'unit') return `<br><small class=warn-text>재고 단위로 바꿀 수 없어 빼지 않았어요. 식품에 단위 환산을 넣어 주세요.</small>`
   const unit = inv.unit === 'ml' ? 'mL' : esc(inv.unit)
   const took = Math.round((inv.need - inv.short) * 100) / 100
-  return `<br><small>재고 −${qty2(took)}${unit} · 원가 ${inv.cost === null ? '모름' : inv.cost.toLocaleString('ko-KR') + '원'}${inv.short > 0 ? ` · <b class=warn-text>재고 밖 ${qty2(inv.short)}${unit}</b>` : ''}${inv.expired ? ' · 소비기한 지난 묶음은 빼지 않음' : ''}</small> <button class="soft small" data-action="food-skip-stock" data-n="${n}">재고에서 빼지 않기</button>`
+  return `<br><small>재고 −${qty2(took)}${unit} · 원가 ${inv.cost === null ? '모름' : inv.cost.toLocaleString('ko-KR') + '원'}${inv.short > 0 ? ` · <b class=warn-text>재고 밖 ${qty2(inv.short)}${unit}</b>` : ''}${inv.expired ? ' · 소비기한 지난 묶음은 빼지 않음' : ''}</small> <button class="soft small" data-action="food-skip-stock" data-n="${n}">재고에서 빼지 않기</button>${pickLine(f, n)}`
+}
+
+const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`
+/** 어느 묶음에서 뺄지 고르기. 고를 묶음이 둘 이상이거나, 자동으로는 빼지 않은 묶음이 있을 때만 보입니다. */
+function pickLine(f, n) {
+  const food = S.items[f.src]
+  if (!food || food.deleted || !f.id) return ''
+  const list = pickable(f, food, stock(S.items, dates[S.i], { includeEmpty: true }))
+  if (list.length < 2 && !list.some(b => !f.inv.take.some(t => t.b === b.key))) return ''
+  const text = b => `${md(b.bought)} 구매 · ${qty2(b.left)}${b.unit === 'ml' ? 'mL' : b.unit}${b.expires ? ` · ~${md(b.expires)}${b.expired ? ' 지남' : ''}` : ''}${b.opened ? ' · 개봉' : ''}`
+  return `<label class=field><small>어느 묶음에서 뺄까요</small><select data-action="food-pick-stock" data-n="${n}"><option value="">정한 순서대로</option>${list.map(b => `<option value="${esc(b.key)}" ${b.key === f.inv.pick ? 'selected' : ''}>${esc(text(b))}</option>`).join('')}</select></label>`
 }
 
 /** 하루 섭취 원가. 결제액(가계부)과 섞지 않는 "식단 비용" 지표입니다. */

@@ -10,6 +10,8 @@
 import { daysBetween } from './dates.js'
 import { toBasis } from './food.js'
 
+/** 먹은 음식을 재고에서 빼는 순서(meta.stockOrder). 이미 뺀 기록은 바꾸지 않습니다. */
+export const STOCK_ORDERS = { fefo: '개봉한 것 → 소비기한 빠른 것', fifo: '먼저 산 것' }
 export const MOVE_KINDS = { eat: '먹음', discard: '버림', share: '가족·나눔', lost: '분실', return: '반품', count: '재고 맞추기', adjust: '수정' }
 /** 줄어드는 종류(입력은 양수, 저장은 음수) */
 export const OUT_KINDS = ['eat', 'discard', 'share', 'lost', 'return']
@@ -84,17 +86,19 @@ export function byFood(list) {
 /**
  * 차감 계획. batches는 stock()의 같은 식품·같은 단위 배치. 소비기한 지난 배치는 빼고 expired로 따로 돌려줍니다.
  * mode 'fefo'(기본): 개봉한 것 → 소비기한 빠른 것(없으면 뒤) → 먼저 산 것. 'fifo': 먼저 산 것.
+ * first(배치 키)를 주면 그 묶음에서 먼저 빼고, 모자란 만큼만 순서대로 뺍니다. 직접 고른 묶음은 소비기한이 지났어도 뺍니다.
  * 결과 { take: [{ key, qty, unitCost }], short 모자란 양, cost 원가(모르는 배치가 있으면 null), expired: [키] }
  */
-export function plan(batches, need, today, mode = 'fefo') {
-  const expired = batches.filter(b => b.expires && b.expires < today && b.state.left > 0).map(b => b.key)
-  const usable = batches.filter(b => !(b.expires && b.expires < today) && b.state.left > 0)
+export function plan(batches, need, today, mode = 'fefo', first = '') {
+  const old = b => b.expires && b.expires < today && b.key !== first
+  const expired = batches.filter(b => old(b) && b.state.left > 0).map(b => b.key)
+  const usable = batches.filter(b => !old(b) && b.state.left > 0)
   const order = mode === 'fifo'
     ? (a, b) => (a.bought || '').localeCompare(b.bought || '')
     : (a, b) => (b.opened ? 1 : 0) - (a.opened ? 1 : 0) || (a.expires || '9999').localeCompare(b.expires || '9999') || (a.bought || '').localeCompare(b.bought || '')
   const take = []
   let rest = need, cost = 0
-  for (const b of [...usable].sort(order)) {
+  for (const b of [...usable].sort((a, b) => (b.key === first) - (a.key === first) || order(a, b))) {
     if (rest <= 0) break
     const qty = round(Math.min(rest, b.state.left))
     take.push({ key: b.key, qty, unitCost: b.state.unitCost })
@@ -179,20 +183,36 @@ export const eatMoveId = (entryId, v, batchKey) => `eat.${entryId}.${v}.${idPart
 
 /**
  * 기록 하나의 차감 계획. food는 식품 문서, list는 stock() 결과, date는 먹은 날, v는 버전.
+ * mode는 STOCK_ORDERS 키, pick은 직접 고른 배치 키(inv.pick에 남김).
  * 결과 { inv, moves: [{ id, fields }] }. 그 식품 재고가 없으면 null(차감 안 함).
  */
-export function linkEntry(entry, food, list, date, v = 1) {
+export function linkEntry(entry, food, list, date, v = 1, { mode = 'fefo', pick = '' } = {}) {
   const mine = list.filter(b => b.food === entry.src && b.state.left > 0)
+  if (mode === 'fifo') mine.sort((a, b) => (a.bought || '').localeCompare(b.bought || ''))
+  const chosen = mine.some(b => b.key === pick) ? pick : ''
+  if (chosen) mine.sort((a, b) => (b.key === chosen) - (a.key === chosen))
   if (!mine.length || !entry.id) return null
-  // 먹은 단위로 바꿀 수 있는 재고 단위 중 소비기한이 가장 빠른 묶음의 단위
+  // 먹은 단위로 바꿀 수 있는 재고 단위 중 가장 앞 묶음(고른 묶음, 아니면 소비기한이 빠르거나 먼저 산 것)의 단위
   const usable = mine.map(b => ({ b, need: amountIn(food, entry.amount, entry.unit, b.unit) })).filter(x => x.need !== null)
   if (!usable.length) return { inv: { v, why: 'unit' }, moves: [] }
   const unit = usable[0].b.unit, need = usable[0].need
-  const p = plan(mine.filter(b => b.unit === unit), need, date)
+  const p = plan(mine.filter(b => b.unit === unit), need, date, mode, chosen)
   const inv = { v, unit, need, take: p.take.map(t => ({ b: t.key, q: t.qty })), short: p.short, cost: p.cost }
+  if (chosen) inv.pick = chosen
   if (p.expired.length) inv.expired = p.expired.length
   const moves = p.take.map(t => ({ id: eatMoveId(entry.id, v, t.key), fields: { batch: t.key, kind: 'eat', delta: -t.qty, date, note: entry.name.slice(0, 40), entry: entry.id } }))
   return { inv, moves }
+}
+
+/**
+ * 이 기록이 뺄 수 있는 묶음 [{ key, left 이 기록이 뺀 양을 되돌렸을 때 남는 양, unit, bought, expires, opened, expired }].
+ * list는 다 쓴 묶음까지 넣은 stock() 결과(먹은 날 기준). 먹은 단위로 바꿀 수 없는 묶음은 뺍니다.
+ */
+export function pickable(entry, food, list) {
+  const took = Object.fromEntries((entry.inv?.take || []).map(t => [t.b, t.q]))
+  return list.filter(b => b.food === entry.src && amountIn(food, entry.amount, entry.unit, b.unit) !== null)
+    .map(b => ({ key: b.key, left: round(b.state.left + (took[b.key] || 0)), unit: b.unit, bought: b.bought, expires: b.expires || '', opened: !!b.opened, expired: b.state.expired }))
+    .filter(b => b.left > 0)
 }
 
 /** 기록의 차감 변동 키들(되돌릴 때) */

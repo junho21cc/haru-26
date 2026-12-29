@@ -92,7 +92,7 @@ test('거래 품목 → 배치: 식비 품목만, 한 번만', () => {
 })
 
 // ---------- 6-5: 먹은 음식 → 재고 차감 ----------
-import { amountIn, linkEntry, eatMoveId, entryMoveKeys, freshEntry, intakeCost } from '../web/src/domain/inventory.js'
+import { amountIn, linkEntry, pickable, eatMoveId, entryMoveKeys, freshEntry, intakeCost } from '../web/src/domain/inventory.js'
 import { portionOf } from '../web/src/domain/food.js'
 
 const RICE = { name: '즉석밥', basis: 210, basisUnit: 'g', kcal: 315, units: { 개: 210 } }
@@ -133,6 +133,26 @@ test('차감 적용 → 되돌리기(지움 표시)면 원래 배치로 복원',
   assert.deepEqual(after.map(b => [b.key, b.state.left]), [['batch:old', 23]], 'new는 다 써서 목록에서 빠짐')
   const undone = Object.fromEntries(Object.entries(applied).map(([k, v]) => [k, { ...v, deleted: true }]))
   assert.deepEqual(riceStock(undone).map(b => [b.key, b.state.left]), [['batch:new', 2], ['batch:old', 24]])
+})
+
+test('묶음 직접 고르기: 고른 묶음 먼저, 모자라면 정한 순서로, 소비기한이 지난 묶음도 고르면 뺀다', () => {
+  const eat = (n, o, list = riceStock()) => linkEntry({ ...portionOf(RICE, n, '개', 'food:rice'), id: 'e1' }, RICE, list, T, 1, o).inv
+  assert.deepEqual([eat(3, { pick: 'batch:old' }).take, eat(3, { pick: 'batch:old' }).pick, eat(3, { pick: 'batch:old' }).cost], [[{ b: 'batch:old', q: 3 }], 'batch:old', 3000])
+  assert.deepEqual(eat(25, { pick: 'batch:old' }).take, [{ b: 'batch:old', q: 24 }, { b: 'batch:new', q: 1 }])
+  assert.deepEqual(eat(1, { mode: 'fifo' }).take, [{ b: 'batch:old', q: 1 }])
+  assert.deepEqual(eat(1, { pick: 'batch:gone' }), eat(1), '없는 묶음은 정한 순서대로')
+  const past = riceStock().map(b => (b.key === 'batch:old' ? { ...b, expires: '2020-01-01' } : b))
+  assert.deepEqual([eat(5, {}, past).short, eat(5, {}, past).expired], [3, 1])
+  assert.deepEqual([eat(5, { pick: 'batch:old' }, past).take, eat(5, { pick: 'batch:old' }, past).expired], [[{ b: 'batch:old', q: 5 }], undefined])
+})
+
+test('고를 수 있는 묶음: 이 기록이 다 쓴 묶음도 되돌린 양으로 보이고, 단위를 못 바꾸는 묶음은 뺀다', () => {
+  const entry = { ...portionOf(RICE, 3, '개', 'food:rice'), id: 'e1' }
+  const r = linkEntry(entry, RICE, riceStock(), T, 1)
+  const all = riceStock().map(b => { const t = r.inv.take.find(x => x.b === b.key); return { ...b, state: { ...b.state, left: b.state.left - (t?.q || 0) } } })
+  const left = list => Object.fromEntries(pickable({ ...entry, inv: r.inv }, RICE, list).map(b => [b.key, b.left]))
+  assert.deepEqual(left(all), { 'batch:new': 2, 'batch:old': 24 })
+  assert.deepEqual(left(all.map(b => (b.key === 'batch:old' ? { ...b, unit: '봉지' } : b))), { 'batch:new': 2 })
 })
 
 test('재고 부족·단위 불가·재고 없음·소비기한 지남', () => {

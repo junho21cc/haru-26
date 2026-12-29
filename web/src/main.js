@@ -460,6 +460,8 @@ document.addEventListener('change', e => {
     case 'period-from': S.custom = { ...S.custom, from: el.value }; render(); break
     case 'period-to': S.custom = { ...S.custom, to: el.value }; render(); break
     case 'cal-replace': if (el.value) addEdit({ op: 'replace', date: S.pick, index: +el.dataset.index, name: el.value, scope: S.scope }); break
+    case 'food-pick-stock': FA.pickBatch(+el.dataset.n, el.value); break
+    case 'stock-order': setMeta('stockOrder', el.value); break
     case 'inv-min-food': S.invMin = el.value; renderKeep(); break
     case 'item-add': if (el.value) editDraft(d => d.pattern[+el.dataset.slot].items.push({ name: el.value })); break
     default: if (el.dataset.dk !== undefined && (el.type === 'checkbox' || el.tagName === 'SELECT')) setDraft(el, true)
