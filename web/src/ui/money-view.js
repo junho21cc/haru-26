@@ -99,7 +99,7 @@ function receiptView() {
   const r = S.receiptView
   if (!r || !S.items[r.key]) return ''
   const t = S.items[r.key]
-  return `<div class="card editor" id=receipt-view><b>영수증 · ${esc(t.date)} ${won(t.total)}${t.store ? ' · ' + esc(t.store) : ''}</b><img class=receipt src="${esc(r.url)}" alt="영수증 사진"><small>이 기기에만 저장돼 있어요. 다른 기기와 동기화되지 않고 백업 파일에도 들어가지 않아요.</small><div class=grid><button class=soft data-action="receipt-close">닫기</button><button class=soft data-action="receipt-remove" data-key="${esc(r.key)}">사진 지우기</button></div></div>`
+  return `<div class="card editor" id=receipt-view><b>영수증 · ${esc(t.date)} ${won(t.total)}${t.store ? ' · ' + esc(t.store) : ''}</b><img class=receipt src="${esc(r.url)}" alt="영수증 사진"><small>이 기기에만 저장돼 있어요. 다른 기기와 동기화되지 않아요. 백업하려면 분석 탭의 영수증 사진까지 받기를 쓰세요.</small><div class=grid><button class=soft data-action="receipt-close">닫기</button><button class=soft data-action="receipt-remove" data-key="${esc(r.key)}">사진 지우기</button></div></div>`
 }
 
 function migrateCard() {
