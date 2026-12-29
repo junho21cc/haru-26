@@ -3,8 +3,8 @@ import { S, dates, select, mon, setPlans, legacyDates, refreshEx, planOf, dayOf 
 import { kstDate, clampIndex, weekday, addDays } from './domain/dates.js'
 import { LEGACY_KEY, SCHEMA_VERSION, fromLegacy, toLegacy, toBackup, parseBackup } from './domain/migrate.js'
 import { openStore } from './storage/store.js'
-import { receiptKeys, getReceipt, putReceipt, removeReceipt, clearReceipts } from './storage/files.js'
-import { fitSize, checkReceiptFile, pickQuality, QUALITIES, MAX_BYTES } from './domain/receipt.js'
+import { receiptKeys, getReceipt, putReceipt, removeReceipt, clearReceipts, allReceipts } from './storage/files.js'
+import { fitSize, checkReceiptFile, pickQuality, QUALITIES, MAX_BYTES, pickForBackup, toBase64, readBackupReceipts } from './domain/receipt.js'
 import * as V from './ui/views.js'
 import * as PV from './ui/profile-view.js'
 import * as PL from './ui/plan-view.js'
@@ -222,7 +222,7 @@ document.addEventListener('click', e => {
     return go(el.dataset.go !== undefined ? +el.dataset.go : S.tab, el.dataset.day !== undefined ? +el.dataset.day : S.i)
   }
   const actions = {
-    backup, 'backup-legacy': backupLegacy, print: () => window.print(),
+    backup, 'backup-receipts': backupWithReceipts, 'backup-legacy': backupLegacy, print: () => window.print(),
     share, 'copy-report': () => copy(V.report()),
     'copy-week': () => copy(SV.weekText()),
     'copy-extra': () => { const t = V.extraText(); t ? copy(t) : toast('수행 기록을 먼저 입력하세요.') },
@@ -1121,12 +1121,13 @@ async function copy(s) {
   try { await navigator.clipboard.writeText(s); toast('복사했어요. 원하는 곳에 붙여넣으세요.') } catch { prompt('아래 내용을 복사하세요.', s) }
 }
 
-function download(obj, name) {
+const download = (obj, name) => downloadParts([JSON.stringify(obj)], name)
+function downloadParts(parts, name) {
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' }))
+  a.href = URL.createObjectURL(new Blob(parts, { type: 'application/json' }))
   a.download = name
   a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
 
 function backup() {
@@ -1135,15 +1136,39 @@ function backup() {
   download(toBackup(S), 'haru-' + S.today + '.json')
 }
 
+/** 기록과 이 기기의 영수증 사진을 한 파일로. 사진은 하나씩 읽어 붙여 큰 글자열을 만들지 않습니다. */
+async function backupWithReceipts() {
+  try {
+    const all = (await allReceipts()).filter(r => S.items[r.key] && !S.items[r.key].deleted)
+    if (!all.length) return toast('이 기기에 영수증 사진이 없어요. 위의 백업 파일 받기를 쓰세요.')
+    const pick = pickForBackup(all.map(r => ({ key: r.key, at: r.at, size: r.blob.size }))), byKey = new Map(all.map(r => [r.key, r]))
+    if (pick.left && !confirm(`사진이 많아 최근 ${pick.keys.length}장만 넣을 수 있어요. ${pick.left}장은 빠져요. 계속할까요?`)) return
+    toast('영수증 사진을 모으는 중이에요.')
+    const parts = [JSON.stringify(toBackup(S)).slice(0, -1) + ',"receipts":[']
+    for (const [n, key] of pick.keys.entries()) {
+      const { blob, at, width, height } = byKey.get(key)
+      parts.push(new Blob([(n ? ',' : '') + JSON.stringify({ key, at, width, height, data: toBase64(new Uint8Array(await blob.arrayBuffer())) })]))
+    }
+    parts.push(']}')
+    downloadParts(parts, 'haru-' + S.today + '-receipts.json')
+    setMeta('lastBackup', S.today)
+    toast(`기록과 영수증 사진 ${pick.keys.length}장을 파일에 담았어요.`)
+  } catch { toast('영수증 사진을 담지 못했어요. 백업 파일 받기로 기록만이라도 받아 두세요.') }
+}
+
 const backupLegacy = () => download(toLegacy(S, legacyDates), 'haru26-' + S.today + '.json')
 
 async function restore(el) {
-  let data
-  try { data = parseBackup(JSON.parse(await el.files[0].text()), legacyDates) } catch { el.value = ''; return toast('올바른 백업 파일을 선택하세요.') }
+  let data, photos
+  try {
+    const raw = JSON.parse(await el.files[0].text())
+    data = parseBackup(raw, legacyDates)
+    photos = readBackupReceipts(raw.receipts, data.items)
+  } catch { el.value = ''; return toast('올바른 백업 파일을 선택하세요.') }
   const n = Object.keys(data.days).length, plans = data.plans.length, foods = data.meta.foods?.length || 0
   const range = n ? Object.keys(data.days).sort() : []
   const items = Object.values(data.items).filter(f => !f.deleted).length
-  const summary = `백업 내용: 기록한 날 ${n}일${n ? ` (${range[0]} ~ ${range.at(-1)})` : ''}, 계획 버전 ${plans}개, 목표 ${data.meta.targets?.length || 0}개, 내 음식 ${foods}개${items ? `, 그 밖의 기록 ${items}건` : ''}`
+  const summary = `백업 내용: 기록한 날 ${n}일${n ? ` (${range[0]} ~ ${range.at(-1)})` : ''}, 계획 버전 ${plans}개, 목표 ${data.meta.targets?.length || 0}개, 내 음식 ${foods}개${items ? `, 그 밖의 기록 ${items}건` : ''}${photos.list.length ? `, 영수증 사진 ${photos.list.length}장` : ''}${photos.bad ? ` (읽을 수 없는 사진 ${photos.bad}장 제외)` : ''}`
   if (!confirm(summary + '\n\n지금 기록(' + Object.keys(S.days).length + '일)을 이 내용으로 교체할까요?')) { el.value = ''; return }
   try {
     await store.replaceAll({ ...data, sys: { ...S.sys, restoredAt: new Date().toISOString() } })
@@ -1152,8 +1177,23 @@ async function restore(el) {
     if (S.syncState.linked) { Sync.trackAll(S.syncState, S); saveSync(); runSync() }
     S.start = clampIndex(dates, S.today)
     go(4, S.start)
-    toast('백업을 복원했어요.')
-  } catch { toast('복원하지 못했어요. 기존 기록은 그대로예요.') }
+  } catch { return toast('복원하지 못했어요. 기존 기록은 그대로예요.') }
+  toast(await restoreReceipts(photos.list))
+}
+
+/** 백업의 영수증을 이 기기에 넣습니다. 같은 거래의 사진은 백업 것으로 바뀌고, 백업에 없는 사진은 지우지 않습니다. 결과: 안내 문구 */
+async function restoreReceipts(list) {
+  if (!list.length) return '백업을 복원했어요.'
+  closeReceipt(false)
+  let n = 0
+  for (const { key, bytes, at, width, height } of list) {
+    try {
+      await putReceipt(key, new Blob([bytes], { type: 'image/jpeg' }), { ...(at && { at }), ...(width && height && { width, height }) })
+      S.receipts.add(key); n++
+    } catch { break } // 저장 공간이 모자라면 나머지도 실패합니다
+  }
+  renderKeep()
+  return n === list.length ? `백업과 영수증 사진 ${n}장을 복원했어요.` : `기록은 복원했지만 영수증 사진은 ${list.length}장 중 ${n}장만 넣었어요. 저장 공간을 확인해 주세요.`
 }
 
 // ---------- 기록 알림 (앱을 열어 둔 동안만) ----------
