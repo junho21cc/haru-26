@@ -1,6 +1,7 @@
 // 기록 알림: 켜면 정한 시각 뒤에 띠가 뜨고, 기록하면 사라지며, 화면을 안 볼 때는 기기 알림을 한 번 보냅니다.
 import { test, expect } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 
 const at = t => new Date(`2027-01-05T${t}:00+09:00`)
 
@@ -33,6 +34,16 @@ test('기록 알림: 켜기, 새로고침 유지, 기기 알림 한 번, 기록�
   await expect(bar).toBeEmpty()
   await page.locator('#reminders').scrollIntoViewIfNeeded()
   await test.info().attach('settings', { body: await page.screenshot(), contentType: 'image/png' })
+
+  // 켠 알림 두 개가 휴대폰 캘린더 파일로 나옵니다.
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '캘린더 파일 받기' }).click()])
+  expect(file.suggestedFilename()).toBe('haru-reminders.ics')
+  const ics = await readFile(await file.path(), 'utf8')
+  expect(ics.match(/SUMMARY:.*/g).map(s => s.trim())).toEqual(['SUMMARY:하루씩 아침 체중 적기', 'SUMMARY:하루씩 식단 기록 마치기'])
+  expect(ics).toContain('DTSTART;TZID=Asia/Seoul:20270105T080000')
+  await page.getByText('넣는 방법과 알아 둘 점').click()
+  await page.getByText('넣는 방법과 알아 둘 점').scrollIntoViewIfNeeded()
+  await test.info().attach('calendar', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
 
   // 정한 시각이 지난 뒤 다시 열면 뜹니다.
   await page.clock.setFixedTime(at('08:05'))

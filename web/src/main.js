@@ -16,7 +16,7 @@ import { profilesOf, envFor } from './domain/equipment.js'
 import * as RL from './domain/reco-log.js'
 import * as CV from './ui/coach-view.js'
 import { reminderBar } from './ui/reminder-view.js'
-import { REMINDERS, readSettings, dueReminders, kstTime } from './domain/reminders.js'
+import { REMINDERS, readSettings, dueReminders, kstTime, remindersToIcs } from './domain/reminders.js'
 import { applyText, adjustedTarget } from './domain/coach.js'
 import { targetOn } from './domain/insights.js'
 import * as AV from './ui/auth-view.js'
@@ -314,6 +314,7 @@ document.addEventListener('click', e => {
     'remind-close': () => { closeReminder(el.dataset.id); checkReminders() },
     'remind-permit': permitReminders,
     'remind-test': testReminder,
+    'remind-calendar': calendarFile,
     'plan-revert': () => {
       const next = revertLast(S.versions, { today: S.today, records: S.days })
       const n = next ? diff(S.versions, next).length : 0
@@ -1122,9 +1123,9 @@ async function copy(s) {
 }
 
 const download = (obj, name) => downloadParts([JSON.stringify(obj)], name)
-function downloadParts(parts, name) {
+function downloadParts(parts, name, type = 'application/json') {
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob(parts, { type: 'application/json' }))
+  a.href = URL.createObjectURL(new Blob(parts, { type }))
   a.download = name
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 60000)
@@ -1262,6 +1263,16 @@ async function permitReminders() {
 async function testReminder() {
   if (permission() === 'granted' && await notify('시험 알림이에요. 이렇게 알려 드려요.', 'test')) return toast('기기 알림을 보냈어요. 안 보이면 기기의 알림 설정이나 방해 금지 모드를 확인해 주세요.')
   toast('시험 알림이에요. 앱 화면 안에서는 이 자리에 알려 드려요.')
+}
+
+/** 켜 둔 알림을 휴대폰 캘린더에 넣을 파일로 받습니다. 서버로 보내지 않습니다. */
+function calendarFile() {
+  const { settings } = S.reminders
+  if (!REMINDERS.some(r => settings[r.id].on)) return toast('먼저 받을 알림을 켜 주세요.')
+  const ics = remindersToIcs({ settings, dates, today: kstDate(), isWorkout: d => ['strength', 'cardio'].includes(planOf(d)?.type) })
+  if (!ics) return toast('앞으로의 계획에 넣을 알림이 없어요. 계획을 먼저 확인해 주세요.')
+  downloadParts([ics], 'haru-reminders.ics', 'text/calendar;charset=utf-8')
+  toast('캘린더 파일을 만들었어요. 휴대폰에서 열어 캘린더에 추가해 주세요.')
 }
 
 function closeReminder(id) {
